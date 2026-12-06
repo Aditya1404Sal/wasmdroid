@@ -2,6 +2,14 @@
 
 Android 17 (LineageOS 24) running entirely in a browser tab: https://wasmdroid.dev
 
+<p align="center">
+  <img src="docs/screenshots/1-captcha.png" width="24%" alt="A captcha while the phone downloads">
+  <img src="docs/screenshots/2-start.png" width="24%" alt="The Start button once the download is done">
+  <img src="docs/screenshots/3-home.png" width="24%" alt="Android's home screen in the tab">
+  <img src="docs/screenshots/4-apps.png" width="24%" alt="The app list">
+</p>
+<p align="center"><sub>A captcha while the phone downloads → Start → Android's home screen → its apps</sub></p>
+
 Built on [unkernel](https://github.com/pithings/unkernel) by Pooya Parsa (@pi0): the Linux kernel compiled to
 WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdroid/v2`).
 
