@@ -1,0 +1,12 @@
+{
+	"name": "wasmdroid",
+	"main": "worker.mjs",
+	"compatibility_date": "2026-12-01",
+	"assets": {
+		"directory": "../site/dist",
+		"run_worker_first": ["/session", "/files/*", "/lineage/*", "!/lineage/*.json", "!/lineage/**/*.json"]
+	},
+	"r2_buckets": [{ "binding": "BUCKET", "bucket_name": "wasmdroid" }],
+	"workers_dev": true,
+	"routes": [{ "pattern": "wasmdroid.dev", "custom_domain": true }]
+}
