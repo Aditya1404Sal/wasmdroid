@@ -11,7 +11,7 @@ Android 17 (LineageOS 24) running entirely in a browser tab: https://wasmdroid.d
 <p align="center"><sub>A captcha while the phone downloads → Start → Android's home screen → its apps</sub></p>
 
 Built on [unkernel](https://github.com/pithings/unkernel) by Pooya Parsa (@pi0): the Linux kernel compiled to
-WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdroid/v2`).
+WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdroid/v3`).
 
 ## How it works
 
@@ -29,16 +29,16 @@ the next visit downloads nothing.
 
 ## Limits
 
-- Desktop Chrome or Edge (it needs JSPI).
-- About 16 GB of RAM.
-- No phones yet.
+- Chrome or Edge on a computer, or Chrome on an Android phone (it needs JSPI).
+- The tab uses about 3 GB of memory (with 4 CPUs).
+- No iPhone or iPad yet.
 - No internet inside the phone.
 - arm64 apps only.
 
 ## Repo layout
 
 ```
-unkernel/   git submodule: the Android port of unkernel (branch wasmdroid/v2)
+unkernel/   git submodule: the Android port of unkernel (branch wasmdroid/v3)
 worker/     the Cloudflare Worker that serves the private bucket (worker.mjs, its tests, file-bucket.mjs, wrangler.jsonc)
 site/       build-site.sh builds the page from ./unkernel; assemble-site.mjs picks the files into site/dist (git-ignored)
 local/      local.sh and serve-local.mjs: a local stand-in for the Worker, the bucket and Turnstile
