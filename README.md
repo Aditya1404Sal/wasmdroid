@@ -1,5 +1,7 @@
 # wasmdroid
 
+繁體中文版：[README.zh-TW.md](README.zh-TW.md)
+
 Android 17 (LineageOS 24) running entirely in a browser tab: https://wasmdroid.dev
 
 <p align="center">
