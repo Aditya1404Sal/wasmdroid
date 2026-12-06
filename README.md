@@ -19,11 +19,6 @@ Start it downloads the snapshot plus the part of the 900 MB system image that a 
 620 MB in all); the rest streams in after Start. Everything is kept in the browser (OPFS) and checked by SHA-256, so
 the next visit downloads nothing.
 
-## Hosting
-
-The site runs on the Cloudflare Workers free plan with a private R2 bucket. A Turnstile captcha and a signed cookie gate
-the big files. When the free daily limit is used up, the site rests until 00:00 UTC.
-
 ## Limits
 
 - Desktop Chrome or Edge (it needs JSPI).
