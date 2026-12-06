@@ -75,4 +75,6 @@ this repo yet.
 
 ## License
 
-MIT for this repo (see `LICENSE`). The submodule keeps its own licenses: GPL-2.0 for the kernel, MIT for the rest.
+MIT for this repo (see `LICENSE`). The `unkernel` submodule keeps its own licenses: GPL-2.0-or-later unless a file
+says otherwise, GPL-2.0-only for the Linux kernel patches, and MIT for the JavaScript SDK and the page (`js/`, `web/`).
+The Android image that the site serves holds LineageOS and seven F-Droid apps, each under its own license.
