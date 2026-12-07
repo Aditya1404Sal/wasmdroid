@@ -90,6 +90,56 @@ async function openSession(request, env) {
 	return json(200, { ok: true }, { "set-cookie": cookie });
 }
 
+const WISP_UPSTREAM = "https://wisp.wasmdroid.dev/wisp/";
+
+// The only visitor headers the Wisp server gets (the WebSocket handshake and the Origin).
+const WISP_PASS = ["upgrade", "connection", "sec-websocket-key", "sec-websocket-version", "sec-websocket-protocol", "sec-websocket-extensions", "origin"];
+
+/** The rate-limit key for a visitor address: an IPv4 address as is, an IPv6 address as its canonical /64 prefix. */
+export function limitKey(ip) {
+	if (!ip.includes(":")) return ip;
+	let text = ip.toLowerCase();
+	const dotted = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text);
+	if (dotted) {
+		const [a, b, c, d] = dotted.slice(1).map(Number);
+		text = text.slice(0, dotted.index) + ((a << 8) | b).toString(16) + ":" + ((c << 8) | d).toString(16);
+	}
+	const halves = text.split("::");
+	if (halves.length > 2) return ip;
+	const head = halves[0] ? halves[0].split(":") : [];
+	const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+	const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+	const groups = [...head, ...Array(Math.max(fill, 0)).fill("0"), ...tail];
+	if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return ip;
+	return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
+}
+
+/** GET /wisp/: pass the page's WebSocket through to the Wisp server, for visitors with the cookie and the site's own Origin. */
+async function openWisp(request, env) {
+	const method = request.method;
+	if (method !== "GET") return fail(405, "GET only", method, { allow: "GET" });
+	if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return fail(426, "websocket only", method);
+	if (request.headers.get("origin") !== new URL(request.url).origin) return fail(403, "forbidden", method);
+	if (!(await hasSession(request, env))) return fail(403, "forbidden", method);
+	if (!env.WISP_KEY) return fail(503, "unavailable", method);
+	const ip = request.headers.get("cf-connecting-ip")?.trim();
+	if (!ip) return fail(503, "unavailable", method);
+	const headers = new Headers();
+	for (const name of WISP_PASS) {
+		const value = request.headers.get(name);
+		if (value !== null) headers.set(name, value);
+	}
+	headers.set("x-wisp-key", env.WISP_KEY);
+	headers.set("x-real-ip", limitKey(ip));
+	let upstream;
+	try {
+		upstream = await globalThis.fetch(WISP_UPSTREAM, { headers });
+	} catch {
+		return fail(502, "bad gateway", method);
+	}
+	return upstream.status === 101 ? upstream : fail(502, "bad gateway", method);
+}
+
 /** Files that need the cookie: the image, and everything under /lineage except json. */
 function needsSession(pathname) {
 	return pathname.startsWith("/files/") || (pathname.startsWith("/lineage/") && !pathname.endsWith(".json"));
@@ -157,6 +207,7 @@ export default {
 			if (method !== "POST") return fail(405, "POST only", method, { allow: "POST" });
 			return openSession(request, env);
 		}
+		if (pathname === "/wisp/") return openWisp(request, env);
 		if (method !== "GET" && method !== "HEAD") return fail(405, "GET or HEAD only", method, { allow: "GET, HEAD" });
 		if (needsSession(pathname) && !(await hasSession(request, env))) return fail(403, "forbidden", method);
 		const key = keyFor(pathname);

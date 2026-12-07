@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the wasmdroid page from ./unkernel and assembles site/dist for Workers static assets:
 # the android page as index.html, what it loads, the kernel at _android/unkernel.wasm, and _headers.
-# No KW_WISP (the phone has no network); the image is not copied (the Worker serves /files/distros/android.erofs).
+# KW_WISP, when set, is the page's Wisp server (the phone has the internet); the image is not copied (the Worker serves /files/distros/android.erofs).
 # Inputs (env): WASMDROID_ANDROID_KERNEL, WASMDROID_IMAGE_DIR, KW_KERNEL, KW_DISTROS, KW_GL; see the README.
 set -euo pipefail
 R=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,7 +22,7 @@ log=${BUILD_LOG:-$R/logs/build-site.log}
 	echo "== build-site: $T at $(git -C "$T" rev-parse --short HEAD), $(date '+%F %T'), image $SERVE ($DISTRO_URL), test key: ${TURNSTILE_TEST:-no}"
 	cd "$T"
 	env npm_config_update_notifier=false \
-		KW_TURNSTILE_SITE_KEY=$TURNSTILE_KEY ${TURNSTILE_TEST:+KW_TURNSTILE_TEST=1} \
+		KW_TURNSTILE_SITE_KEY=$TURNSTILE_KEY ${TURNSTILE_TEST:+KW_TURNSTILE_TEST=1} ${KW_WISP:+KW_WISP=$KW_WISP} \
 		KW_KERNEL=$KW_KERNEL KW_DISTROS=$KW_DISTROS KW_GL=$KW_GL KW_VK=0 \
 		KW_ANDROID_KERNEL=$KERNEL KW_ANDROID_DISTRO=$SERVE/android.erofs \
 		KW_ANDROID_KERNEL_URL=/_android/unkernel.wasm KW_ANDROID_DISTRO_URL=$DISTRO_URL \

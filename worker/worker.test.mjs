@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createHmac } from "node:crypto";
-import worker from "./worker.mjs";
+import worker, { limitKey } from "./worker.mjs";
 import { fileBucket } from "./file-bucket.mjs";
 
 const dir = mkdtempSync(path.join(tmpdir(), "wasmdroid-worker-"));
@@ -316,4 +316,124 @@ test("every answer carries x-wasmdroid: 1 (200, 206, 304, 403, 404, 405, 416)", 
 		assert.equal(res.status, status, p);
 		assert.equal(res.headers.get("x-wasmdroid"), "1", `${status} ${p}`);
 	}
+});
+
+// --- /wisp/ ---
+const WISP_KEY = "test-wisp-key";
+const SITE = "https://wasmdroid.test";
+
+// Runs the Worker on /wisp/ with globalThis.fetch stubbed; `stub` answers the upstream call.
+async function wisp({ method = "GET", headers = {}, cookie = validCookie(), env = {}, stub = async () => ({ status: 101, webSocket: {} }) } = {}) {
+	const calls = [];
+	const real = globalThis.fetch;
+	globalThis.fetch = async (url, init) => {
+		calls.push({ url: String(url), headers: new Headers(init?.headers) });
+		return stub(url, init);
+	};
+	try {
+		const h = new Headers({ upgrade: "websocket", connection: "Upgrade", origin: SITE, "cf-connecting-ip": "203.0.113.9", ...headers });
+		if (cookie !== null) h.set("cookie", cookie);
+		const res = await worker.fetch(new Request(`${SITE}/wisp/`, { method, headers: h }), { COOKIE_KEY, WISP_KEY, ...env });
+		return { res, calls };
+	} finally {
+		globalThis.fetch = real;
+	}
+}
+
+test("/wisp/ without the cookie is 403 and opens no upstream", async () => {
+	const { res, calls } = await wisp({ cookie: null });
+	assert.equal(res.status, 403);
+	assert.equal(calls.length, 0);
+});
+
+test("/wisp/ with another Origin is 403", async () => {
+	for (const origin of ["https://evil.example", null]) {
+		const headers = origin === null ? { origin: "" } : { origin };
+		const { res, calls } = await wisp({ headers });
+		assert.equal(res.status, 403, String(origin));
+		assert.equal(calls.length, 0);
+	}
+});
+
+test("/wisp/ without Upgrade: websocket is 426", async () => {
+	const { res, calls } = await wisp({ headers: { upgrade: "h2c" } });
+	assert.equal(res.status, 426);
+	assert.equal(calls.length, 0);
+});
+
+test("/wisp/ with POST is 405 and allows GET", async () => {
+	const { res } = await wisp({ method: "POST" });
+	assert.equal(res.status, 405);
+	assert.equal(res.headers.get("allow"), "GET");
+});
+
+test("/wisp/ forwards with the key and the visitor address", async () => {
+	const stubResponse = { status: 101, webSocket: {} };
+	const { res, calls } = await wisp({
+		headers: { "cf-connecting-ip": "203.0.113.9", upgrade: "WebSocket", "sec-websocket-protocol": "wisp-v1" },
+		stub: async () => stubResponse,
+	});
+	assert.equal(res, stubResponse);
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].url, "https://wisp.wasmdroid.dev/wisp/");
+	assert.equal(calls[0].headers.get("x-wisp-key"), WISP_KEY);
+	assert.equal(calls[0].headers.get("x-real-ip"), "203.0.113.9");
+	assert.equal(calls[0].headers.get("cookie"), null);
+	assert.equal(calls[0].headers.get("upgrade"), "WebSocket");
+	assert.equal(calls[0].headers.get("sec-websocket-protocol"), "wisp-v1");
+});
+
+test("/wisp/ replaces a visitor's own X-Real-IP and X-Wisp-Key", async () => {
+	const { calls } = await wisp({ headers: { "x-real-ip": "6.6.6.6", "x-wisp-key": "forged", "cf-connecting-ip": "203.0.113.9" } });
+	assert.equal(calls[0].headers.get("x-real-ip"), "203.0.113.9");
+	assert.equal(calls[0].headers.get("x-wisp-key"), WISP_KEY);
+});
+
+test("/wisp/ upstream failure is 502", async () => {
+	assert.equal((await wisp({ stub: async () => { throw new Error("down"); } })).res.status, 502);
+	assert.equal((await wisp({ stub: async () => ({ status: 200 }) })).res.status, 502);
+});
+
+test("/wisp/ without WISP_KEY is 503", async () => {
+	const { res, calls } = await wisp({ env: { WISP_KEY: undefined } });
+	assert.equal(res.status, 503);
+	assert.equal(calls.length, 0);
+});
+
+test("/wisp/ sends upstream only the allowlisted headers", async () => {
+	const { calls } = await wisp({
+		headers: {
+			"x-forwarded-for": "1.1.1.1", forwarded: "for=1.1.1.1", "true-client-ip": "1.1.1.1", "cf-ray": "abc", "x-evil": "1",
+			"sec-websocket-key": "k", "sec-websocket-version": "13", "sec-websocket-protocol": "wisp-v1", "sec-websocket-extensions": "x",
+		},
+	});
+	const h = calls[0].headers;
+	for (const name of ["x-forwarded-for", "forwarded", "true-client-ip", "cf-ray", "cookie", "x-evil", "cf-connecting-ip"]) assert.equal(h.get(name), null, name);
+	for (const name of ["upgrade", "connection", "sec-websocket-key", "sec-websocket-version", "sec-websocket-protocol", "sec-websocket-extensions", "origin", "x-wisp-key", "x-real-ip"]) {
+		assert.notEqual(h.get(name), null, name);
+	}
+});
+
+test("/wisp/ without a visitor address is 503 and opens no upstream", async () => {
+	for (const ip of ["", "  "]) {
+		const { res, calls } = await wisp({ headers: { "cf-connecting-ip": ip } });
+		assert.equal(res.status, 503);
+		assert.equal(calls.length, 0);
+	}
+});
+
+test("limitKey: IPv4 as is, IPv6 per /64", () => {
+	assert.equal(limitKey("203.0.113.7"), "203.0.113.7");
+	assert.equal(limitKey("2001:db8::1"), limitKey("2001:0db8:0000:0000:0000:0000:0000:0002"));
+	assert.equal(limitKey("2001:db8::1"), "2001:db8:0:0::/64");
+	assert.equal(limitKey("2001:db8:1:2:aaaa::1"), limitKey("2001:db8:1:2:bbbb::9"));
+	assert.equal(limitKey("2001:db8:1:2:aaaa::1"), "2001:db8:1:2::/64");
+	assert.notEqual(limitKey("2001:db8:1:3::1"), limitKey("2001:db8:1:2::1"));
+	assert.equal(limitKey("2001:DB8:1:2::1"), "2001:db8:1:2::/64");
+	assert.equal(limitKey("::1"), "0:0:0:0::/64");
+});
+
+test("/wisp/ gives an IPv6 visitor's /64 as X-Real-IP", async () => {
+	const { calls } = await wisp({ headers: { "cf-connecting-ip": "2001:db8:1:2:aaaa::1" } });
+	assert.equal(calls[0].headers.get("x-real-ip"), "2001:db8:1:2::/64");
 });

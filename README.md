@@ -65,10 +65,12 @@ from environment variables:
 | `KW_GL` | the GL build folder | required |
 | `WASMDROID_UNKERNEL` | the unkernel tree | `./unkernel` |
 | `TURNSTILE_KEY` | the public Turnstile site key for a deploy build | Cloudflare's test key |
+| `KW_WISP` | the page's Wisp server, the site's own `/wisp/` route (e.g. `wss://wasmdroid.dev/wisp/`) | none: no internet |
 | `DISTRO_URL` | the image's path on the site (a deploy names it by image id) | `/files/distros/android.erofs` |
 | `SITE_DIR` | where the site is assembled | `site/dist` |
 | `BUILD_LOG` | the build log | `logs/build-site.log` |
 | `SET_DIR` | the snapshot sets: `<resolution>/<look>/home.kwsnap.gz` and `data.kwsparse.gz` | `./set` |
+| `SET_PREFIX` | the sets' path in the bucket and on the site (`upload.sh`, `smoke.sh`); the page reads `lineage/v5` | `lineage/v5` |
 | `IMAGE_FILE` | local server: the image file | `$WASMDROID_IMAGE_DIR/android.erofs` |
 | `PORT` | local server port | `8497` |
 | `STOP`, `DELAY_MS`, `COOKIE_MAX_AGE`, `READ_LOG` | local server test knobs (daily-stop answer, delay, cookie age, read log file) | off |
@@ -77,12 +79,19 @@ from environment variables:
 1. `site/build-site.sh` builds the page and assembles `site/dist`.
 2. `local/local.sh up` serves it locally on 127.0.0.1 (with `SET_DIR` and `WASMDROID_IMAGE_DIR` set).
 3. `deploy/upload.sh` uploads the image and the snapshot sets to R2.
-4. `deploy/secrets.sh worker/wrangler.jsonc` sets the Worker's secrets, then `deploy/wr.sh deploy`.
+4. `deploy/secrets.sh worker/wrangler.jsonc` sets the Worker's secrets (`WISP_KEY` too when `WISP_KEY_FILE` names
+   the Wisp server's key file), then `deploy/wr.sh deploy`.
 5. `deploy/smoke.sh <base URL> <image path>` checks the deployed site from outside.
 
 The deploy scripts read the Cloudflare token, account id, R2 keys and Turnstile secret from
 `~/.config/wasmdroid/cloudflare.env` and never print them. The snapshot sets are made with test tools that are not in
 this repo yet.
+
+The internet: the Worker's `/wisp/` route takes the page's WebSocket only with the session cookie and the site's own
+Origin, then passes it to the Wisp server (`https://wisp.wasmdroid.dev/wisp/` in `worker/worker.mjs`) with the
+`X-Wisp-Key` header and the visitor's address in `X-Real-IP` (IPv6 by /64). The Wisp server itself is not in this
+repo: wisp-server-python behind Caddy, which checks the key; per-visitor limits, no UDP, and a firewall that lets it
+reach only public addresses on web ports.
 
 ## License
 
