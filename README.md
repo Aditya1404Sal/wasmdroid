@@ -27,12 +27,15 @@ Start it downloads the snapshot plus the part of the 900 MB system image that a 
 620 MB in all); the rest streams in after Start. Everything is kept in the browser (OPFS) and checked by SHA-256, so
 the next visit downloads nothing.
 
+The phone has internet: its network card speaks Wisp (TCP over a WebSocket) to a small proxy server, and only
+visitors who passed the captcha get through.
+
 ## Limits
 
 - Chrome or Edge on a computer, or Chrome on an Android phone (it needs JSPI).
 - The tab uses about 3 GB of memory (with 4 CPUs).
 - No iPhone or iPad yet.
-- No internet inside the phone.
+- Internet in the phone: TCP to web ports only (no UDP), up to 1 MB/s per visitor.
 - arm64 apps only.
 
 ## Repo layout
