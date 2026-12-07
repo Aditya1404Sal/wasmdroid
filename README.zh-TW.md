@@ -1,6 +1,6 @@
 # wasmdroid
 
-[English](README.md)
+本譯本依據 [英文版 README.md](README.md) 的 commit [`66ed93b`](https://github.com/Aditya1404Sal/wasmdroid/commit/66ed93bc0b2d341eb57ae063f7465ad0d0d9b475) 翻譯；請以英文版為準。
 
 在瀏覽器分頁中完整執行 Android 17（LineageOS 24）：https://wasmdroid.dev
 
@@ -12,7 +12,7 @@
 </p>
 <p align="center"><sub>手機下載時的驗證碼 → 開始 → Android 主畫面 → 應用程式</sub></p>
 
-本專案以 Pooya Parsa（@pi0）的 [unkernel](https://github.com/pithings/unkernel) 為基礎：將 Linux 核心編譯為 WebAssembly。Android 移植版位於 `./unkernel` fork（`wasmdroid/v2` 分支）。
+本專案以 Pooya Parsa（@pi0）的 [unkernel](https://github.com/pithings/unkernel) 為基礎：將 Linux 核心編譯為 WebAssembly。Android 移植版位於 `./unkernel` fork（`wasmdroid/v3` 分支）。
 
 ## 運作方式
 
@@ -24,16 +24,16 @@ Android 透過 Mesa 的 virgl 驅動程式使用 OpenGL ES 繪圖。編譯為 We
 
 ## 限制
 
-- 僅支援桌面版 Chrome 或 Edge（需要 JSPI）。
-- 約需 16 GB 記憶體。
-- 尚未支援手機。
+- 電腦上的 Chrome 或 Edge，或 Android 手機上的 Chrome（需要 JSPI）。
+- 使用 4 顆 CPU 時，分頁約需 3 GB 記憶體。
+- 尚未支援 iPhone 或 iPad。
 - 手機內無法連上網際網路。
 - 僅支援 arm64 應用程式。
 
 ## 儲存庫結構
 
 ```
-unkernel/   git 子模組：unkernel 的 Android 移植版（wasmdroid/v2 分支）
+unkernel/   git 子模組：unkernel 的 Android 移植版（wasmdroid/v3 分支）
 worker/     提供私有儲存桶服務的 Cloudflare Worker（worker.mjs、其測試、file-bucket.mjs、wrangler.jsonc）
 site/       build-site.sh 會從 ./unkernel 建置頁面；assemble-site.mjs 會將檔案整理至 site/dist（由 git 忽略）
 local/      local.sh 和 serve-local.mjs：Worker、儲存桶與 Turnstile 的本機替代實作
