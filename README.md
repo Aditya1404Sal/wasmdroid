@@ -1,4 +1,9 @@
-# wasmdroid
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/wasmdroid-header-dark.svg">
+    <img src="docs/wasmdroid-header-light.svg" width="549" alt="wasmdroid">
+  </picture>
+</h1>
 
 Android 17 (LineageOS 24) running entirely in a browser tab: https://wasmdroid.dev
 
