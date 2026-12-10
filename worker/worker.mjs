@@ -3,6 +3,8 @@
 // Reference behaviour: unkernel/web/server/range.ts distroReply.
 // The `wd` cookie cannot be revoked one by one: rotating COOKIE_KEY ends every session (everyone signs in again), and
 // the cookie is not bound to an IP address.
+// /share/<room>: a share's room socket, passed to its Durable Object (share-room.mjs) after the share checks. The Worker
+// sees only the room id, never the link's secret it comes from, and keeps nothing.
 
 // The image: v1's name, or one named by its image id, so that two releases' images can share the bucket.
 const IMAGE_PATH = /^\/files\/(distros\/android(?:-[0-9a-f]{16})?\.erofs)$/;
@@ -43,22 +45,24 @@ function equalBytes(a, b) {
 	return diff === 0;
 }
 
-/** True when the request carries a `wd` cookie with a good signature that has not expired. */
-async function hasSession(request, env) {
+/** The `wd` cookie's signature part when the cookie has a good signature and has not expired, else null. */
+export async function sessionOf(request, env) {
 	const header = request.headers.get("cookie") ?? "";
 	const part = header.split(";").map((c) => c.trim()).find((c) => c.startsWith(`${COOKIE_NAME}=`));
-	if (!part) return false;
+	if (!part) return null;
 	const [payload, sig, ...extra] = part.slice(COOKIE_NAME.length + 1).split(".");
-	if (!payload || !sig || extra.length) return false;
+	if (!payload || !sig || extra.length) return null;
 	const given = unb64u(sig);
-	if (!given || !equalBytes(given, await hmac(env, payload))) return false;
+	if (!given || !equalBytes(given, await hmac(env, payload))) return null;
 	try {
 		const exp = JSON.parse(new TextDecoder().decode(unb64u(payload)))?.exp;
-		return typeof exp === "number" && exp > Date.now() / 1000;
+		return typeof exp === "number" && exp > Date.now() / 1000 ? sig : null;
 	} catch {
-		return false;
+		return null;
 	}
 }
+
+const hasSession = async (request, env) => !!(await sessionOf(request, env));
 
 function json(status, body, extra = {}) {
 	return new Response(JSON.stringify(body), {
@@ -140,6 +144,31 @@ async function openWisp(request, env) {
 	return upstream.status === 101 ? upstream : fail(502, "bad gateway", method);
 }
 
+/** The room id of a /share/ path, else null. */
+export function roomOf(pathname) {
+	return /^\/share\/([0-9a-f]{32})$/.exec(pathname)?.[1] ?? null;
+}
+
+/** A refusal for a /share/ request, else null. Each session may make 5, join 20 and come back 20 times a minute. */
+export async function shareRefusal(request, env) {
+	const method = request.method;
+	if (method !== "GET") return fail(405, "GET only", method, { allow: "GET" });
+	if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return fail(426, "websocket only", method);
+	const url = new URL(request.url);
+	if (request.headers.get("origin") !== url.origin) return fail(403, "forbidden", method);
+	const session = await sessionOf(request, env);
+	if (!session) return fail(403, "forbidden", method);
+	if (!roomOf(url.pathname)) return fail(404, "not found", method);
+	const side = url.searchParams.get("side");
+	if (side !== "send" && side !== "get") return fail(400, "bad side", method);
+	// A reconnect never spends the room budget.
+	const limit = url.searchParams.get("back") === "1" ? env.SHARE_BACK : side === "send" ? env.SHARE_MAKE : env.SHARE_JOIN;
+	// A Worker not set up for shares (no room binding or no limit for this route) says so instead of throwing.
+	if (!env.ROOMS || !limit) return fail(503, "unavailable", method);
+	if (!(await limit.limit({ key: session })).success) return fail(429, "too many", method);
+	return null;
+}
+
 /** Files that need the cookie: the image, and everything under /lineage except json. */
 function needsSession(pathname) {
 	return pathname.startsWith("/files/") || (pathname.startsWith("/lineage/") && !pathname.endsWith(".json"));
@@ -208,6 +237,10 @@ export default {
 			return openSession(request, env);
 		}
 		if (pathname === "/wisp/") return openWisp(request, env);
+		// The request goes on as it came: its path names the room, its query the side, back=1 and the token.
+		if (pathname.startsWith("/share/")) {
+			return (await shareRefusal(request, env)) ?? env.ROOMS.get(env.ROOMS.idFromName(roomOf(pathname))).fetch(request);
+		}
 		if (method !== "GET" && method !== "HEAD") return fail(405, "GET or HEAD only", method, { allow: "GET, HEAD" });
 		if (needsSession(pathname) && !(await hasSession(request, env))) return fail(403, "forbidden", method);
 		const key = keyFor(pathname);
@@ -256,3 +289,5 @@ export default {
 		});
 	},
 };
+
+export { ShareRoom } from "./share-room.mjs";

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createHmac } from "node:crypto";
@@ -436,4 +436,154 @@ test("limitKey: IPv4 as is, IPv6 per /64", () => {
 test("/wisp/ gives an IPv6 visitor's /64 as X-Real-IP", async () => {
 	const { calls } = await wisp({ headers: { "cf-connecting-ip": "2001:db8:1:2:aaaa::1" } });
 	assert.equal(calls[0].headers.get("x-real-ip"), "2001:db8:1:2::/64");
+});
+
+// --- /share/ ---
+const ROOM = "0123456789abcdef".repeat(2);
+const TOKEN = "Ab-_0123456789abcdefgh";
+
+// ROOMS records ["id", name] and ["fetch", path+search] and answers "room"; the limits record their keys.
+function fakeRooms() {
+	const calls = [];
+	const ids = new Set();
+	const rooms = {
+		calls,
+		answer: new Response("room"),
+		request: null,
+		idFromName(name) {
+			calls.push(["id", name]);
+			const id = { name };
+			ids.add(id);
+			return id;
+		},
+		get(id) {
+			assert.ok(ids.has(id), "get takes idFromName's id");
+			return {
+				fetch: async (request) => {
+					const u = new URL(request.url);
+					calls.push(["fetch", u.pathname + u.search]);
+					rooms.request = request;
+					return rooms.answer;
+				},
+			};
+		},
+	};
+	return rooms;
+}
+
+function fakeLimit(success) {
+	const keys = [];
+	return {
+		keys,
+		async limit(options) {
+			assert.deepEqual(Object.keys(options), ["key"]);
+			keys.push(options.key);
+			return { success };
+		},
+	};
+}
+
+async function share(target, { method = "GET", headers = {}, cookie = validCookie(), env = {}, success = true } = {}) {
+	const rooms = fakeRooms();
+	const limits = { SHARE_MAKE: fakeLimit(success), SHARE_JOIN: fakeLimit(success), SHARE_BACK: fakeLimit(success) };
+	const h = new Headers();
+	for (const [name, value] of Object.entries({ upgrade: "websocket", connection: "Upgrade", origin: SITE, ...headers })) if (value !== null) h.set(name, value);
+	if (cookie !== null) h.set("cookie", cookie);
+	const request = new Request(`${SITE}${target}`, { method, headers: h });
+	const res = await worker.fetch(request, { COOKIE_KEY, ROOMS: rooms, ...limits, ...env });
+	return { res, request, rooms, limits };
+}
+
+test("/share/ refusals, none calling a room", async () => {
+	const send = `/share/${ROOM}?side=send`;
+	const cases = [
+		[403, send, { cookie: null }],
+		[403, send, { cookie: `wd=${mint(now() - 1)}` }],
+		[403, send, { headers: { origin: "https://evil.example" } }],
+		[403, send, { headers: { origin: "" } }],
+		[426, send, { headers: { upgrade: null, connection: null } }],
+		[426, send, { headers: { upgrade: "h2c" } }],
+		[405, send, { method: "POST" }],
+		[405, send, { method: "HEAD" }],
+		[404, `/share/${ROOM.slice(1)}?side=send`, {}],
+		[404, `/share/${ROOM.toUpperCase()}?side=send`, {}],
+		[404, "/share/../x?side=send", {}],
+		[404, "/share/%2e%2e%2fx?side=send", {}],
+		[404, `/share/${ROOM}/?side=send`, {}],
+		[400, `/share/${ROOM}?side=x`, {}],
+		[400, `/share/${ROOM}`, {}],
+		[429, send, { success: false }],
+	];
+	for (const [status, target, init] of cases) {
+		const what = `${status} ${target} ${JSON.stringify(init)}`;
+		const { res, rooms, limits } = await share(target, init);
+		assert.equal(res.status, status, what);
+		assert.deepEqual(rooms.calls, [], what);
+		assert.equal(res.headers.get("x-wasmdroid"), "1", what);
+		if (status === 405) assert.equal(res.headers.get("allow"), "GET", what);
+		// Only the rate limit itself spends the budget.
+		const spent = Object.values(limits).flatMap((l) => l.keys).length;
+		assert.equal(spent, status === 429 ? 1 : 0, what);
+	}
+});
+
+test("/share/ rate limits: send uses SHARE_MAKE, get SHARE_JOIN, any back=1 SHARE_BACK, keyed by the cookie's part after the dot", async () => {
+	const value = mint(now() + 3600);
+	const sig = value.split(".")[1];
+	const cases = [
+		["side=send", "SHARE_MAKE"],
+		["side=get", "SHARE_JOIN"],
+		["side=get&back=0", "SHARE_JOIN"],
+		[`side=send&back=1&token=${TOKEN}`, "SHARE_BACK"],
+		[`side=get&back=1&token=${TOKEN}`, "SHARE_BACK"],
+	];
+	for (const [query, used] of cases) {
+		const { res, limits } = await share(`/share/${ROOM}?${query}`, { cookie: `a=b; wd=${value}; c=d` });
+		assert.equal(res.status, 200, query);
+		for (const [name, limit] of Object.entries(limits)) assert.deepEqual(limit.keys, name === used ? [sig] : [], `${query} ${name}`);
+	}
+});
+
+test("/share/ on a Worker without the share bindings: a valid upgrade is 503 unavailable, no limit spent, no throw", async () => {
+	const none = { ROOMS: undefined, SHARE_MAKE: undefined, SHARE_JOIN: undefined, SHARE_BACK: undefined };
+	const cases = [
+		["side=send", none],
+		["side=get", none],
+		[`side=get&back=1&token=${TOKEN}`, none],
+		["side=send", { ROOMS: undefined }],
+		["side=send", { SHARE_MAKE: undefined }],
+		["side=get", { SHARE_JOIN: undefined }],
+		[`side=send&back=1&token=${TOKEN}`, { SHARE_BACK: undefined }],
+	];
+	for (const [query, env] of cases) {
+		const what = `${query} ${Object.keys(env).join(",")}`;
+		const { res, rooms, limits } = await share(`/share/${ROOM}?${query}`, { env });
+		assert.equal(res.status, 503, what);
+		assert.equal(await res.text(), "unavailable\n", what);
+		assert.equal(res.headers.get("x-wasmdroid"), "1", what);
+		assert.deepEqual(rooms.calls, [], what);
+		assert.deepEqual(Object.values(limits).flatMap((l) => l.keys), [], what);
+	}
+});
+
+test("/share/ good: idFromName(room) and the room's fetch get the request, its answer returned as is", async () => {
+	const target = `/share/${ROOM}?side=send&back=1&token=${TOKEN}`;
+	const { res, request, rooms } = await share(target);
+	assert.equal(res, rooms.answer);
+	assert.equal(await res.text(), "room");
+	assert.deepEqual(rooms.calls, [["id", ROOM], ["fetch", target]]);
+	assert.equal(rooms.request, request);
+});
+
+test("wrangler.jsonc runs the Worker first for /share/* and binds ROOMS, SHARE_MAKE, SHARE_JOIN, SHARE_BACK", () => {
+	const text = readFileSync(new URL("./wrangler.jsonc", import.meta.url), "utf8");
+	const config = JSON.parse(text.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n"));
+	assert.deepEqual(config.assets.run_worker_first, ["/session", "/wisp/", "/share/*", "/files/*", "/lineage/*", "!/lineage/*.json", "!/lineage/**/*.json"]);
+	assert.deepEqual(config.durable_objects, { bindings: [{ name: "ROOMS", class_name: "ShareRoom" }] });
+	assert.deepEqual(config.migrations, [{ tag: "share-1", new_sqlite_classes: ["ShareRoom"] }]);
+	assert.deepEqual(config.ratelimits, [
+		{ name: "SHARE_MAKE", namespace_id: "2001", simple: { limit: 5, period: 60 } },
+		{ name: "SHARE_JOIN", namespace_id: "2002", simple: { limit: 20, period: 60 } },
+		{ name: "SHARE_BACK", namespace_id: "2003", simple: { limit: 20, period: 60 } },
+	]);
 });
