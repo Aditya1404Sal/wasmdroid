@@ -129,7 +129,7 @@ const closeReason = (code) =>
 		: code === "ENOTFOUND" || code === "EAI_AGAIN" || code === "EHOSTUNREACH" || code === "ENETUNREACH" ? UNREACHABLE : NETWORK_ERROR;
 
 /**
- * Serves one Wisp client on an upgraded HTTP request. Options: log(text) for each stream's CONNECT and refusal;
+ * Serves one Wisp client on an upgraded HTTP request. Options: log(text) for each stream that connects (with the address) or is refused;
  * isAllowed(ip) and lookup (net.connect's) decide where streams may go (default: public addresses only).
  */
 export function acceptWisp(req, socket, head, opts = {}) {
@@ -153,12 +153,12 @@ export function acceptWisp(req, socket, head, opts = {}) {
 			log(`REFUSED ${where}: not a public address`);
 			return ws.send(packet(0x04, id, [BLOCKED]));
 		}
-		log(`CONNECT ${where}`);
 		const s = net.connect({ host, port, lookup, autoSelectFamily: true });
 		const st = { s, open: false, queue: [], used: 0 };
 		streams.set(id, st);
 		s.setNoDelay(true);
 		s.on("connect", () => {
+			log(`CONNECT ${where} (${s.remoteAddress})`);
 			st.open = true;
 			for (const d of st.queue.splice(0)) s.write(d);
 		});
