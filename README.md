@@ -114,6 +114,31 @@ which no request carries, and both pages derive the room and the check words fro
 - Files: Add files takes files, not folders. One save from Get files is up to 1 GB.
 - arm64 apps only.
 
+## Run it locally
+
+wasmdroid also runs on your own computer, from the files of a GitHub release.
+
+You need Node.js 22 or later, about 1.4 GB of free disk (2.2 GB with every phone), and Chrome, Edge, Firefox or Opera.
+
+```
+git clone https://github.com/Aditya1404Sal/wasmdroid
+cd wasmdroid
+node local/run.mjs
+```
+
+Then open http://127.0.0.1:8497. Ctrl+C stops it.
+
+- The first run downloads the page, the Android image and the phone for 1080 with 4 CPUs (about 1.3 GB) into
+  `local-data/`, and checks each file's SHA-256. Later runs download nothing.
+- The other phones (1440, 8 CPUs) download when you pick them in the page. `node local/run.mjs --all` downloads them
+  all at once.
+- Only the computer that runs it can open the page: the page needs a secure connection, and without HTTPS a browser
+  gives one only to 127.0.0.1. On a phone, use https://wasmdroid.dev.
+- The phone's internet goes through your own connection, with no speed cap. The local server relays the phone's TCP
+  connections (`ws://127.0.0.1:8497/wisp/`) to public addresses only, never to your own network.
+
+To build the page, the image or the phones yourself, see [Build and deploy](#build-and-deploy-outline).
+
 ## Repo layout
 
 ```
@@ -123,7 +148,8 @@ worker/     the Cloudflare Worker that serves the private bucket (worker.mjs, it
 site/       build-site.sh builds the page from ./unkernel; assemble-site.mjs picks the files into site/dist (git-ignored)
 relay/      the private relay: relay.sh and relay.ps1 (served at /relay.sh and /relay.ps1), the Go program they fetch from
             /relay/ (wasmdroid-relay, a Wisp server on 127.0.0.1), build.sh and their tests; see relay/README.md
-local/      local.sh and serve-local.mjs: a local stand-in for the Worker, the bucket and Turnstile
+local/      local.sh and serve-local.mjs: a local stand-in for the Worker, the bucket and Turnstile; run.mjs (Run it
+            locally), wisp.mjs (its relay) and make-release.mjs (its release's files, listed in release.json)
 deploy/     r2-put.mjs (upload to R2), wr.sh (wrangler with the token), secrets.sh, upload.sh, smoke.sh
 ```
 
@@ -164,6 +190,12 @@ from environment variables:
 5. `deploy/secrets.sh worker/wrangler.jsonc` sets the Worker's secrets (`WISP_KEY` too when `WISP_KEY_FILE` names
    the Wisp server's key file), then `deploy/wr.sh deploy`.
 6. `deploy/smoke.sh <base URL> <image path>` checks the deployed site from outside.
+
+For a Run it locally release, build the page with the phones' manifests in `unkernel/web/public/lineage/v6/`,
+`KW_WISP=ws://127.0.0.1:8497/wisp/` and `DISTRO_URL` naming the image by the first 16 hex digits of its SHA-256
+(`/files/distros/android-<16 hex digits>.erofs`). Then `node local/make-release.mjs --tag TAG
+--site SITE --image FILE --sets SETS --out OUT` puts the release's files and their `SHA256SUMS` in `OUT` and writes
+`local/release.json`. `node --test local/*.test.mjs` tests the relay.
 
 The deploy scripts read the Cloudflare token, account id, R2 keys and Turnstile secret from
 `~/.config/wasmdroid/cloudflare.env` and never print them. The snapshot sets are made with test tools that are not in
