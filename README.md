@@ -18,6 +18,19 @@ Android 17 (LineageOS 24) running entirely in a browser tab: https://wasmdroid.d
 Built on [unkernel](https://github.com/pithings/unkernel) by Pooya Parsa (@pi0): the Linux kernel compiled to
 WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdroid/v3`).
 
+## What you can do
+
+- Start Android 17 in a tab: the phone is ready to touch about 2.6 s after Start.
+- Use the phone on a stage with its controls beside it, in a light or dark theme. Choose CPUs (4 or 8) and Screen
+  (1080 or 1440).
+- Browse the internet in the phone (TCP, web ports).
+- Sign in with a Google account (Google Play services through microG) and install apps with Aurora Store.
+- Install your own apps: drop or pick a `.apk`, or an app bundle (`.apks`, `.xapk`, `.apkm`). Games in `.xapk` files
+  get their game data.
+- Save my phone in this browser and continue it later, or download the phone as one file and load it on another
+  computer.
+- Read What's new, Report a problem, Delete download, Restart Android.
+
 ## How it works
 
 unkernel runs the real Linux kernel as WebAssembly. For Android there is a kernel variant with binder, BPF and a touch
@@ -29,7 +42,7 @@ on WebGL2.
 
 The page restores a snapshot of a phone that has already booted (a cold boot takes about a minute). Before you press
 Start it downloads the snapshot plus the part of the 900 MB system image that a restored phone reads first (about
-620 MB in all); the rest streams in after Start. Everything is kept in the browser (OPFS) and checked by SHA-256, so
+400 MB in all); the rest streams in after Start. Everything is kept in the browser (OPFS) and checked by SHA-256, so
 the next visit downloads nothing.
 
 The phone has internet: its network card speaks Wisp (TCP over a WebSocket) to a small proxy server, and only
@@ -37,10 +50,13 @@ visitors who passed the captcha get through.
 
 ## Limits
 
-- Chrome or Edge on a computer, or Chrome on an Android phone (it needs JSPI).
+- Chrome, Edge, Firefox or Opera on a computer, or Chrome on an Android phone. Brave works after its Shields are turned
+  off for the site (the page tells Brave users what to change). The page checks for the features it needs (JSPI, WebGL2),
+  not for browser names.
 - The tab uses about 3 GB of memory (with 4 CPUs).
 - No iPhone or iPad yet.
-- Internet in the phone: TCP to web ports only (no UDP), up to 1 MB/s per visitor.
+- Graphics: it needs WebGL2; NVIDIA and AMD on Windows and Mali on phones work.
+- Internet in the phone: TCP to web ports only (no UDP), up to 3 MB/s per visitor.
 - arm64 apps only.
 
 ## Repo layout
@@ -75,7 +91,7 @@ from environment variables:
 | `SITE_DIR` | where the site is assembled | `site/dist` |
 | `BUILD_LOG` | the build log | `logs/build-site.log` |
 | `SET_DIR` | the snapshot sets: `<resolution>/<look>/home.kwsnap.gz` and `data.kwsparse.gz` | `./set` |
-| `SET_PREFIX` | the sets' path in the bucket and on the site (`upload.sh`, `smoke.sh`); the page reads `lineage/v5` | `lineage/v5` |
+| `SET_PREFIX` | the sets' path in the bucket and on the site (`upload.sh`, `smoke.sh`); the page reads its sets under `lineage/v6`, so set `SET_PREFIX=lineage/v6` | `lineage/v5` |
 | `IMAGE_FILE` | local server: the image file | `$WASMDROID_IMAGE_DIR/android.erofs` |
 | `PORT` | local server port | `8497` |
 | `STOP`, `DELAY_MS`, `COOKIE_MAX_AGE`, `READ_LOG` | local server test knobs (daily-stop answer, delay, cookie age, read log file) | off |
@@ -102,4 +118,4 @@ reach only public addresses on web ports.
 
 MIT for this repo (see `LICENSE`). The `unkernel` submodule keeps its own licenses: GPL-2.0-or-later unless a file
 says otherwise, GPL-2.0-only for the Linux kernel patches, and MIT for the JavaScript SDK and the page (`js/`, `web/`).
-The Android image that the site serves holds LineageOS and seven F-Droid apps, each under its own license.
+The Android image that the site serves holds LineageOS and six F-Droid apps (Calculator, Notes and File Manager from Fossify, Etar, Fennec F-Droid and Aurora Store) and microG, each under its own license.
