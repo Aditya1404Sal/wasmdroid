@@ -239,7 +239,7 @@ function phoneJob(key) {
 		job.done.then(() => {
 			ready.add(f.name);
 			if (phone.files.every((g) => ready.has(g.name))) console.log(`The ${phone.label} phone is downloaded and checked.`);
-		}, (e) => console.error(`The ${phone.label} phone: ${e.message}`)).finally(() => jobs.delete(f.name));
+		}, (e) => console.error(`The ${phone.label} phone: ${e.message}${e.cause?.message ? ` (${e.cause.message})` : ""}`)).finally(() => jobs.delete(f.name));
 	}
 	return jobs.get(byKey.get(key).f.name);
 }
