@@ -53,7 +53,7 @@ visitors who passed the captcha get through.
 - Chrome, Edge, Firefox or Opera on a computer, or Chrome on an Android phone. Brave works after its Shields are turned
   off for the site (the page tells Brave users what to change). The page checks for the features it needs (JSPI, WebGL2),
   not for browser names.
-- The tab uses about 3 GB of memory (with 4 CPUs).
+- The tab uses about 2.6 GB of memory at the home screen (with 4 CPUs), more while apps are open.
 - No iPhone or iPad yet.
 - Graphics: it needs WebGL2; NVIDIA and AMD on Windows and Mali on phones work.
 - Internet in the phone: TCP to web ports only (no UDP), up to 3 MB/s per visitor.
