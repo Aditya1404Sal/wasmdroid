@@ -1,10 +1,10 @@
 {
-	"tag": "local-v7-1",
-	"url": "https://github.com/Aditya1404Sal/wasmdroid/releases/download/local-v7-1/",
+	"tag": "v0.0.1",
+	"url": "https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/",
 	"page": {
 		"name": "wasmdroid-page.zip",
-		"size": 14921419,
-		"sha256": "f3441e65bdf5beb28686b5f39fac6ca1aec719adad01582dcc3a77129e3970ac"
+		"size": 15053275,
+		"sha256": "6daa8e78ab22555c44db313e0c12d55e1583e4ff0b9abcc0e6a0c3dc9d743460"
 	},
 	"image": {
 		"name": "android-25b3694716302df8.erofs",
