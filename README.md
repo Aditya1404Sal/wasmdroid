@@ -65,6 +65,8 @@ visitors who passed the captcha get through.
 unkernel/   git submodule: the Android port of unkernel (branch wasmdroid/v3)
 worker/     the Cloudflare Worker that serves the private bucket (worker.mjs, its tests, file-bucket.mjs, wrangler.jsonc)
 site/       build-site.sh builds the page from ./unkernel; assemble-site.mjs picks the files into site/dist (git-ignored)
+relay/      the local relay: relay.sh and relay.ps1 (served at /relay.sh and /relay.ps1), the Go program they fetch from
+            /relay/ (wasmdroid-relay, a Wisp server on 127.0.0.1), build.sh and their tests; see relay/README.md
 local/      local.sh and serve-local.mjs: a local stand-in for the Worker, the bucket and Turnstile
 deploy/     r2-put.mjs (upload to R2), wr.sh (wrangler with the token), secrets.sh, upload.sh, smoke.sh
 ```
@@ -87,6 +89,7 @@ from environment variables:
 | `WASMDROID_UNKERNEL` | the unkernel tree | `./unkernel` |
 | `TURNSTILE_KEY` | the public Turnstile site key for a deploy build | Cloudflare's test key |
 | `KW_WISP` | the page's Wisp server, the site's own `/wisp/` route (e.g. `wss://wasmdroid.dev/wisp/`) | none: no internet |
+| `RELAY_BIN_DIR` | the relay programs and their `SHA256SUMS` (`relay/build.sh OUT`); the scripts must pin these sums | required |
 | `DISTRO_URL` | the image's path on the site (a deploy names it by image id) | `/files/distros/android.erofs` |
 | `SITE_DIR` | where the site is assembled | `site/dist` |
 | `BUILD_LOG` | the build log | `logs/build-site.log` |
@@ -97,12 +100,14 @@ from environment variables:
 | `STOP`, `DELAY_MS`, `COOKIE_MAX_AGE`, `READ_LOG` | local server test knobs (daily-stop answer, delay, cookie age, read log file) | off |
 | `WRANGLER_BIN` | the wrangler executable | `wrangler` on PATH |
 
-1. `site/build-site.sh` builds the page and assembles `site/dist`.
-2. `local/local.sh up` serves it locally on 127.0.0.1 (with `SET_DIR` and `WASMDROID_IMAGE_DIR` set).
-3. `deploy/upload.sh` uploads the image and the snapshot sets to R2.
-4. `deploy/secrets.sh worker/wrangler.jsonc` sets the Worker's secrets (`WISP_KEY` too when `WISP_KEY_FILE` names
+1. `relay/build.sh OUT` builds the local relay's programs (Go 1.26.4) into a folder outside the repo: `RELAY_BIN_DIR`.
+2. `site/build-site.sh` builds the page and assembles `site/dist`, with the relay's scripts at `/relay.sh` and
+   `/relay.ps1` and its programs under `/relay/`.
+3. `local/local.sh up` serves it locally on 127.0.0.1 (with `SET_DIR` and `WASMDROID_IMAGE_DIR` set).
+4. `deploy/upload.sh` uploads the image and the snapshot sets to R2.
+5. `deploy/secrets.sh worker/wrangler.jsonc` sets the Worker's secrets (`WISP_KEY` too when `WISP_KEY_FILE` names
    the Wisp server's key file), then `deploy/wr.sh deploy`.
-5. `deploy/smoke.sh <base URL> <image path>` checks the deployed site from outside.
+6. `deploy/smoke.sh <base URL> <image path>` checks the deployed site from outside.
 
 The deploy scripts read the Cloudflare token, account id, R2 keys and Turnstile secret from
 `~/.config/wasmdroid/cloudflare.env` and never print them. The snapshot sets are made with test tools that are not in
@@ -114,8 +119,16 @@ Origin, then passes it to the Wisp server (`https://wisp.wasmdroid.dev/wisp/` in
 repo: wisp-server-python behind Caddy, which checks the key; per-visitor limits, no UDP, and a firewall that lets it
 reach only public addresses on web ports.
 
+Your own relay: `relay/` is a small Wisp server for one's own computer, so the phone's internet goes through that
+computer's connection (TCP and UDP, no per-visitor limit). `curl -fsSL https://wasmdroid.dev/relay.sh | sh` (or
+`irm https://wasmdroid.dev/relay.ps1 | iex` on Windows) fetches the program for that computer, checks its SHA-256 and
+runs it on 127.0.0.1; it takes wasmdroid's page only and refuses that computer and its local network. Nothing to
+install first: no Python.
+
 ## License
 
-MIT for this repo (see `LICENSE`). The `unkernel` submodule keeps its own licenses: GPL-2.0-or-later unless a file
-says otherwise, GPL-2.0-only for the Linux kernel patches, and MIT for the JavaScript SDK and the page (`js/`, `web/`).
+MIT for this repo (see `LICENSE`). The relay's programs also carry Go's standard library (BSD-3-Clause) and
+[github.com/coder/websocket](https://github.com/coder/websocket) (ISC): `relay/LICENSES.md`. The `unkernel` submodule
+keeps its own licenses: GPL-2.0-or-later unless a file says otherwise, GPL-2.0-only for the Linux kernel patches, and
+MIT for the JavaScript SDK and the page (`js/`, `web/`).
 The Android image that the site serves holds LineageOS and six F-Droid apps (Calculator, Notes and File Manager from Fossify, Etar, Fennec F-Droid and Aurora Store) and microG, each under its own license.

@@ -2,13 +2,15 @@
 # Builds the wasmdroid page from ./unkernel and assembles site/dist for Workers static assets:
 # the android page as index.html, what it loads, the kernel at _android/unkernel.wasm, and _headers.
 # KW_WISP, when set, is the page's Wisp server (the phone has the internet); the image is not copied (the Worker serves /files/distros/android.erofs).
-# Inputs (env): WASMDROID_ANDROID_KERNEL, WASMDROID_IMAGE_DIR, KW_KERNEL, KW_DISTROS, KW_GL; see the README.
+# The local relay: relay/relay.sh and relay/relay.ps1 at the site's root, the programs of RELAY_BIN_DIR under /relay/.
+# Inputs (env): WASMDROID_ANDROID_KERNEL, WASMDROID_IMAGE_DIR, KW_KERNEL, KW_DISTROS, KW_GL, RELAY_BIN_DIR; see the README.
 set -euo pipefail
 R=$(cd "$(dirname "$0")/.." && pwd)
 T=${WASMDROID_UNKERNEL:-$R/unkernel}
 KERNEL=${WASMDROID_ANDROID_KERNEL:?the built android kernel bundle (android-wasmdroid.wasm)}
 SERVE=${WASMDROID_IMAGE_DIR:?a folder with android.erofs and android.id}
 : "${KW_KERNEL:?the default kernel bundle (default.wasm)}" "${KW_DISTROS:?the distros folder}" "${KW_GL:?the GL build folder}"
+: "${RELAY_BIN_DIR:?the relay programs and their SHA256SUMS (relay/build.sh OUT)}"
 SITE=${SITE_DIR:-$R/site/dist} # env override: where the site is assembled
 TEST_KEY=1x00000000000000000000AA
 TURNSTILE_KEY=${TURNSTILE_KEY:-$TEST_KEY} # env override: the real site key for a deploy build (public)
@@ -30,7 +32,7 @@ log=${BUILD_LOG:-$R/logs/build-site.log}
 	echo "== build rc 0 $(date '+%F %T')"
 } >"$log" 2>&1
 echo "built; log $log"
-node "$R/site/assemble-site.mjs" "$T/web/.output/public" "$SITE" "$KERNEL"
+RELAY_BIN_DIR=$RELAY_BIN_DIR RELAY_DIR=$R/relay node "$R/site/assemble-site.mjs" "$T/web/.output/public" "$SITE" "$KERNEL"
 [ "$(shasum -a 256 "$SITE/_android/unkernel.wasm" | cut -d' ' -f1)" = "$KERNEL_SHA" ] || { echo "build-site.sh: the site's kernel differs" >&2; exit 1; }
 [ -z "$(find "$SITE" -size +25M)" ] || { echo "build-site.sh: a file over 25 MiB in the site" >&2; exit 1; }
 # The kernels (binary) hold the string "mirror.unkernel.dev" as compiled-in data; the page text must not name them.
