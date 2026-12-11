@@ -134,8 +134,10 @@ Then open http://127.0.0.1:8497. Ctrl+C stops it.
   all at once.
 - Only the computer that runs it can open the page: the page needs a secure connection, and without HTTPS a browser
   gives one only to 127.0.0.1. On a phone, use https://wasmdroid.dev.
-- The phone's internet goes through your own connection, with no speed cap. The local server relays the phone's TCP
-  connections (`ws://127.0.0.1:8497/wisp/`) to public addresses only, never to your own network.
+- The phone's internet goes through your own connection, with no speed cap: the local server is its relay
+  (`ws://127.0.0.1:8497/wisp/`), so there is no private relay to run. It carries TCP (no UDP) to public addresses
+  only, never to your own network.
+- The page has no human check and no Share.
 
 To build the page, the image or the phones yourself, see [Build and deploy](#build-and-deploy-outline).
 
@@ -191,11 +193,12 @@ from environment variables:
    the Wisp server's key file), then `deploy/wr.sh deploy`.
 6. `deploy/smoke.sh <base URL> <image path>` checks the deployed site from outside.
 
-For a Run it locally release, build the page with the phones' manifests in `unkernel/web/public/lineage/v6/`,
-`KW_WISP=ws://127.0.0.1:8497/wisp/` and `DISTRO_URL` naming the image by the first 16 hex digits of its SHA-256
-(`/files/distros/android-<16 hex digits>.erofs`). Then `node local/make-release.mjs --tag TAG
---site SITE --image FILE --sets SETS --out OUT` puts the release's files and their `SHA256SUMS` in `OUT` and writes
-`local/release.json`. `node --test local/*.test.mjs` tests the relay.
+For a Run it locally release, build the page with `KW_WASMDROID_LOCAL=1` (the page's texts for a local run),
+the phones' manifests in `unkernel/web/public/lineage/v6/`, `KW_WISP=ws://127.0.0.1:8497/wisp/` and `DISTRO_URL`
+naming the image by the first 16 hex digits of its SHA-256 (`/files/distros/android-<16 hex digits>.erofs`). Then
+`node local/make-release.mjs --tag TAG --site SITE --image FILE --sets SETS --out OUT` puts the release's files and
+their `SHA256SUMS` in `OUT` (the page without the private relay's files) and writes `local/release.json`.
+`node --test local/*.test.mjs` tests the local run's relay (`local/wisp.mjs`).
 
 The deploy scripts read the Cloudflare token, account id, R2 keys and Turnstile secret from
 `~/.config/wasmdroid/cloudflare.env` and never print them. The snapshot sets are made with test tools that are not in
