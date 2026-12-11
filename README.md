@@ -8,12 +8,23 @@
 Android 17 (LineageOS 24) running entirely in a browser tab: https://wasmdroid.dev
 
 <p align="center">
-  <img src="docs/screenshots/1-captcha.png" width="24%" alt="A captcha while the phone downloads">
-  <img src="docs/screenshots/2-start.png" width="24%" alt="The Start button once the download is done">
-  <img src="docs/screenshots/3-home.png" width="24%" alt="Android's home screen in the tab">
-  <img src="docs/screenshots/4-apps.png" width="24%" alt="The app list">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/page-dark.png">
+    <img src="docs/screenshots/page-light.png" width="74%" alt="wasmdroid.dev on a computer: Android's home screen on the stage, with the controls and the settings beside it">
+  </picture>
+  <img src="docs/screenshots/phone.png" width="21%" alt="The page on a phone-sized window: the phone on top, its controls in two rows under it">
 </p>
-<p align="center"><sub>A captcha while the phone downloads → Start → Android's home screen → its apps</sub></p>
+<p align="center"><sub>On a computer (dark or light, as your GitHub theme) and on a phone-sized window</sub></p>
+
+<p align="center">
+  <img src="docs/screenshots/fennec.png" width="49%" alt="Fennec in the phone showing Wikipedia's Android article, with Private relay chosen under Internet">
+  <img src="docs/screenshots/files.png" width="49%" alt="Add files: the portal beside the phone sends a 300 MB file into the phone's Download folder">
+</p>
+<p align="center">
+  <img src="docs/screenshots/terminal.png" width="49%" alt="The root terminal beside the phone: uname -a, Android 17, arm64-v8a and 4 CPUs">
+  <img src="docs/screenshots/relay-guide.png" width="49%" alt="The private relay guide: open a terminal, run one command, then Use my relay">
+</p>
+<p align="center"><sub>A website in Fennec through a private relay · Add files · the root terminal · the private relay guide</sub></p>
 
 Built on [unkernel](https://github.com/pithings/unkernel) by Pooya Parsa (@pi0): the Linux kernel compiled to
 WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdroid/v3`).
