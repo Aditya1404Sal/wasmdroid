@@ -5,6 +5,8 @@
   </picture>
 </h1>
 
+wasmdroid is an independent open-source project. It is not affiliated with, endorsed or sponsored by Google LLC, the LineageOS project or microG. Android and Google Play are trademarks of Google LLC. See [Legal](https://wasmdroid.dev/legal).
+
 Android 17 (LineageOS 24) running entirely in a browser tab: https://wasmdroid.dev
 
 <p align="center">
