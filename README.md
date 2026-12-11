@@ -12,17 +12,32 @@ Android 17 (LineageOS 24) running entirely in a browser tab: https://wasmdroid.d
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/page-dark.png">
     <img src="docs/screenshots/page-light.png" width="74%" alt="wasmdroid.dev on a computer: Android's home screen on the stage, with the controls and the settings beside it">
   </picture>
-  <img src="docs/screenshots/phone.png" width="21%" alt="The page on a phone-sized window: the phone on top, its controls in two rows under it">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/phone.png">
+    <img src="docs/screenshots/phone-light.png" width="21%" alt="The page on a phone-sized window: the phone on top, its controls in two rows under it">
+  </picture>
 </p>
-<p align="center"><sub>On a computer (dark or light, as your GitHub theme) and on a phone-sized window</sub></p>
+<p align="center"><sub>On a computer and on a phone-sized window, dark or light as your GitHub theme</sub></p>
 
 <p align="center">
-  <img src="docs/screenshots/fennec.png" width="49%" alt="Fennec in the phone showing Wikipedia's Android article, with Private relay chosen under Internet">
-  <img src="docs/screenshots/files.png" width="49%" alt="Add files: the portal beside the phone sends a 300 MB file into the phone's Download folder">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fennec.png">
+    <img src="docs/screenshots/fennec-light.png" width="49%" alt="Fennec in the phone showing Wikipedia's Android article, with Private relay chosen under Internet">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/files.png">
+    <img src="docs/screenshots/files-light.png" width="49%" alt="Add files: the portal beside the phone sends a 300 MB file into the phone's Download folder">
+  </picture>
 </p>
 <p align="center">
-  <img src="docs/screenshots/terminal.png" width="49%" alt="The root terminal beside the phone: uname -a, Android 17, arm64-v8a and 4 CPUs">
-  <img src="docs/screenshots/relay-guide.png" width="49%" alt="The private relay guide: open a terminal, run one command, then Use my relay">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/terminal.png">
+    <img src="docs/screenshots/terminal-light.png" width="49%" alt="The root terminal beside the phone: uname -a, Android 17, arm64-v8a and 4 CPUs">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/relay-guide.png">
+    <img src="docs/screenshots/relay-guide-light.png" width="49%" alt="The private relay guide: open a terminal, run one command, then Use my relay">
+  </picture>
 </p>
 <p align="center"><sub>A website in Fennec through a private relay · Add files · the root terminal · the private relay guide</sub></p>
 
