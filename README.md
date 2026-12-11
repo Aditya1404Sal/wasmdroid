@@ -21,14 +21,25 @@ WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdro
 ## What you can do
 
 - Start Android 17 in a tab: the phone is ready to touch about 2.6 s after Start.
-- Use the phone on a stage with its controls beside it, in a light or dark theme. Choose CPUs (4 or 8) and Screen
-  (1080 or 1440).
-- Browse the internet in the phone (TCP, web ports).
+- Use the phone on a stage with its controls beside it. The settings have two groups: Phone (CPUs 4 or 8, Screen
+  1080p or 1440p, Theme Auto, Dark or Light) and Internet (wasmdroid's relay or a private relay).
+- Browse the internet in the phone.
 - Sign in with a Google account (Google Play services through microG) and install apps with Aurora Store.
 - Install your own apps: drop or pick a `.apk`, or an app bundle (`.apks`, `.xapk`, `.apkm`). Games in `.xapk` files
   get their game data.
+- Move files in and out of the phone. Add files puts files from your computer in the phone's Download folder. Get files
+  saves the phone's files to your computer: one file, or a folder's files as one `.zip`. On a wide window a portal
+  beside the phone takes dropped files.
+- Open a root terminal into the phone: Terminal, beside the phone. On a phone or a narrow window it is a line console.
 - Save my phone in this browser and continue it later, or download the phone as one file and load it on another
   computer.
+- Share your phone with someone on a call (Beta). Press Share and send them the link. You both see two check words:
+  read them to each other, then press Send. The phone goes from your browser straight to theirs, and they go on with
+  their own copy, logins included. They download no phone first.
+- Run a private relay: the phone's internet then goes through your own computer, with no speed cap. One command
+  fetches a small program ([relay/](relay/README.md)), checks its SHA-256 and runs it on 127.0.0.1. No Python,
+  nothing else to install. The page's relay guide has the command and a Use my relay button, which restarts Android
+  with it.
 - Read What's new, Report a problem, Delete download, Restart Android.
 
 ## How it works
@@ -45,8 +56,20 @@ Start it downloads the snapshot plus the part of the 900 MB system image that a 
 400 MB in all); the rest streams in after Start. Everything is kept in the browser (OPFS) and checked by SHA-256, so
 the next visit downloads nothing.
 
-The phone has internet: its network card speaks Wisp (TCP over a WebSocket) to a small proxy server, and only
-visitors who passed the captcha get through.
+The phone has internet: its network card speaks Wisp (TCP and UDP over one WebSocket) to a relay, the one chosen
+under Internet in the settings. wasmdroid's relay is a Wisp server in Finland. It lets in only visitors who passed the
+captcha, carries TCP to web ports at up to 3 MB/s per visitor, passes the encrypted connections on and keeps no record
+of them. A private relay is a Wisp server of the visitor's own: `relay/` on their computer (127.0.0.1, port 6001,
+wasmdroid's page only), or one on their server behind HTTPS. The phone's traffic then leaves through that connection,
+UDP too.
+
+Add files, Get files and the terminal reach Android through the guest's tty server. A file goes in as Android's shell
+user through Android's own storage view, as an app's download does, and Android's media index is told, so the Files
+app lists it.
+
+Share saves the phone, then sends it over a WebRTC data channel, encrypted, straight from one browser to the other. A
+room on the Worker carries only the two pages' set-up and progress messages. The link's secret sits after its `#`,
+which no request carries, and both pages derive the room and the check words from it.
 
 ## Limits
 
@@ -56,7 +79,13 @@ visitors who passed the captcha get through.
 - The tab uses about 2.6 GB of memory at the home screen (with 4 CPUs), more while apps are open.
 - No iPhone or iPad yet.
 - Graphics: it needs WebGL2; NVIDIA and AMD on Windows and Mali on phones work.
-- Internet in the phone: TCP to web ports only (no UDP), up to 3 MB/s per visitor.
+- Internet in the phone, through wasmdroid's relay: TCP to web ports only (no UDP), up to 3 MB/s per visitor.
+  Through a private relay: no speed cap, UDP too.
+- The private relay's script runs on computers only. On a phone, use a Wisp server of your own behind HTTPS.
+- The private relay on Windows (`relay.ps1` and the Windows programs) is built but not yet tried on a Windows PC.
+- Share needs the two browsers to connect directly. Some networks block that, such as phone networks, offices and
+  hotels: download a copy and send the file instead.
+- Files: Add files takes files, not folders. One save from Get files is up to 1 GB.
 - arm64 apps only.
 
 ## Repo layout
@@ -64,8 +93,9 @@ visitors who passed the captcha get through.
 ```
 unkernel/   git submodule: the Android port of unkernel (branch wasmdroid/v3)
 worker/     the Cloudflare Worker that serves the private bucket (worker.mjs, its tests, file-bucket.mjs, wrangler.jsonc)
+            and Share's rooms (share-room.mjs, a Durable Object)
 site/       build-site.sh builds the page from ./unkernel; assemble-site.mjs picks the files into site/dist (git-ignored)
-relay/      the local relay: relay.sh and relay.ps1 (served at /relay.sh and /relay.ps1), the Go program they fetch from
+relay/      the private relay: relay.sh and relay.ps1 (served at /relay.sh and /relay.ps1), the Go program they fetch from
             /relay/ (wasmdroid-relay, a Wisp server on 127.0.0.1), build.sh and their tests; see relay/README.md
 local/      local.sh and serve-local.mjs: a local stand-in for the Worker, the bucket and Turnstile
 deploy/     r2-put.mjs (upload to R2), wr.sh (wrangler with the token), secrets.sh, upload.sh, smoke.sh
@@ -119,7 +149,7 @@ Origin, then passes it to the Wisp server (`https://wisp.wasmdroid.dev/wisp/` in
 repo: wisp-server-python behind Caddy, which checks the key; per-visitor limits, no UDP, and a firewall that lets it
 reach only public addresses on web ports.
 
-Your own relay: `relay/` is a small Wisp server for one's own computer, so the phone's internet goes through that
+A private relay: `relay/` is a small Wisp server for one's own computer, so the phone's internet goes through that
 computer's connection (TCP and UDP, no per-visitor limit). `curl -fsSL https://wasmdroid.dev/relay.sh | sh` (or
 `irm https://wasmdroid.dev/relay.ps1 | iex` on Windows) fetches the program for that computer, checks its SHA-256 and
 runs it on 127.0.0.1; it takes wasmdroid's page only and refuses that computer and its local network. Nothing to
