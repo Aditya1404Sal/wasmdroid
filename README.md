@@ -112,7 +112,7 @@ which no request carries, and both pages derive the room and the check words fro
 - Chrome, Edge, Firefox or Opera on a computer, or Chrome on an Android phone. Brave works after its Shields are turned
   off for the site (the page tells Brave users what to change). The page checks for the features it needs (JSPI, WebGL2),
   not for browser names.
-- The tab uses about 2.6 GB of memory at the home screen (with 4 CPUs), more while apps are open.
+- The phone uses 2048 MB of memory, with 4 or 8 CPUs. The browser's own memory comes on top.
 - No iPhone or iPad yet.
 - Graphics: it needs WebGL2; NVIDIA and AMD on Windows and Mali on phones work.
 - Internet in the phone, through wasmdroid's relay: TCP to web ports only (no UDP), up to 3 MB/s per visitor.
