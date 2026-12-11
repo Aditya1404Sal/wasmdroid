@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Stages the files of a local-run release (what local/run.mjs downloads) in OUT, and writes local/release.json:
-//   wasmdroid-page.zip                    the assembled site (site/build-site.sh with KW_WISP=ws://127.0.0.1:8497/wisp/)
+//   wasmdroid-page.zip                    the assembled site (site/build-site.sh with KW_WASMDROID_LOCAL=1 and
+//                                         KW_WISP=ws://127.0.0.1:8497/wisp/), without the private relay's files
 //   android-<sha16>.erofs                 the image, named as the page loads it
 //   set-<resolution>-<cpus>cpus-<file>    each phone's snapshot and data disk, checked against its manifest
 //   SHA256SUMS
@@ -18,6 +19,8 @@ import { parseArgs } from "node:util";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SETS_PATH = "lineage/v6";
 const RESOLUTIONS = ["1080", "1440"];
+// The private relay's scripts and programs (assemble-site.mjs): a local run's page never offers them, its relay is wisp.mjs.
+const LEFT_OUT = new Set(["relay.sh", "relay.ps1", "relay"]);
 const { values: a } = parseArgs({ options: { tag: { type: "string" }, site: { type: "string" }, image: { type: "string" }, sets: { type: "string" }, out: { type: "string" } } });
 for (const k of ["tag", "site", "image", "sets", "out"]) if (!a[k]) throw new Error(`give --${k}`);
 if (!/^[\w.-]+$/.test(a.tag)) throw new Error(`--tag ${a.tag}: letters, digits, dots and dashes`);
@@ -34,11 +37,12 @@ const entry = async (name, extra = {}) => {
 	return { name, size: statSync(file).size, sha256: await sha256(file), ...extra };
 };
 
-/** A zip of every file under `dir` (sorted, deflated, all dated 1980-01-01), so the same site makes the same zip. */
+/** A zip of every file under `dir` but LEFT_OUT (sorted, deflated, all dated 1980-01-01), so the same site makes the same zip. */
 function zipFolder(dir) {
 	const files = [];
 	(function walk(d) {
 		for (const e of readdirSync(d, { withFileTypes: true }).sort((x, y) => (x.name < y.name ? -1 : 1))) {
+			if (d === dir && LEFT_OUT.has(e.name)) continue;
 			const f = path.join(d, e.name);
 			if (e.isDirectory()) walk(f);
 			else if (e.isFile()) files.push(f);
