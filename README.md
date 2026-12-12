@@ -161,7 +161,8 @@ To build the page, the image or the phones yourself, see [Build and deploy](#bui
 unkernel/   git submodule: the Android port of unkernel (branch wasmdroid/v3)
 worker/     the Cloudflare Worker that serves the private bucket (worker.mjs, its tests, file-bucket.mjs, wrangler.jsonc)
             and Share's rooms (share-room.mjs, a Durable Object)
-site/       build-site.sh builds the page from ./unkernel; assemble-site.mjs picks the files into site/dist (git-ignored)
+site/       build-site.sh builds the page from ./unkernel as one release; assemble-site.mjs puts it in site/dist
+            (git-ignored) beside the kept releases; check-remap.mjs (the image's chunk map) and site-keep.test.mjs
 relay/      the private relay: relay.sh and relay.ps1 (served at /relay.sh and /relay.ps1), the Go program they fetch from
             /relay/ (wasmdroid-relay, a Wisp server on 127.0.0.1), build.sh and their tests; see relay/README.md
 local/      local.sh and serve-local.mjs: a local stand-in for the Worker, the bucket and Turnstile; run.mjs (Run it
@@ -191,6 +192,9 @@ from environment variables:
 | `DISTRO_URL` | the image's path on the site (a deploy names it by image id) | `/files/distros/android.erofs` |
 | `SITE_DIR` | where the site is assembled | `site/dist` |
 | `BUILD_LOG` | the build log | `logs/build-site.log` |
+| `PREV_SITE` | the previous deploy folder, whose kept releases stay in the site (see Releases below) | none: only this release |
+| `RELEASE_DATE` | the release's day in `releases.json` (`YYYY-MM-DD`) | today (UTC); a rebuild of a kept release keeps its day |
+| `REMAP_JSON` | the served image's chunk map, which the built page must carry | `$WASMDROID_IMAGE_DIR/android.erofs.remap.json` when it exists |
 | `SET_DIR` | the snapshot sets: `<resolution>/<look>/home.kwsnap.gz` and `data.kwsparse.gz` | `./set` |
 | `SET_PREFIX` | the sets' path in the bucket and on the site (`upload.sh`, `smoke.sh`); the page reads its sets under `lineage/v6`, so set `SET_PREFIX=lineage/v6` | `lineage/v5` |
 | `IMAGE_FILE` | local server: the image file | `$WASMDROID_IMAGE_DIR/android.erofs` |
@@ -199,13 +203,24 @@ from environment variables:
 | `WRANGLER_BIN` | the wrangler executable | `wrangler` on PATH |
 
 1. `relay/build.sh OUT` builds the local relay's programs (Go 1.26.4) into a folder outside the repo: `RELAY_BIN_DIR`.
-2. `site/build-site.sh` builds the page and assembles `site/dist`, with the relay's scripts at `/relay.sh` and
-   `/relay.ps1` and its programs under `/relay/`.
+2. `site/build-site.sh` builds the page and assembles `site/dist` (see Releases below), with the relay's scripts at
+   `/relay.sh` and `/relay.ps1` and its programs under `/relay/`.
 3. `local/local.sh up` serves it locally on 127.0.0.1 (with `SET_DIR` and `WASMDROID_IMAGE_DIR` set).
 4. `deploy/upload.sh` uploads the image and the snapshot sets to R2.
 5. `deploy/secrets.sh worker/wrangler.jsonc` sets the Worker's secrets (`WISP_KEY` too when `WISP_KEY_FILE` names
    the Wisp server's key file), then `deploy/wr.sh deploy`.
 6. `deploy/smoke.sh <base URL> <image path>` checks the deployed site from outside.
+
+Releases: each release of the page is a folder of the site. Its id is `RELEASE` in `unkernel/web/src/releases.ts`;
+`site/build-site.sh` builds the page for `/<id>/` and puts it, what it loads and the kernel in `site/dist/<id>/`. `/` is
+a copy of the latest release's page, and `/releases.json` lists the kept releases, latest last, with the build each one
+runs. A saved phone continues only on a page of its own build, so a deploy keeps the earlier releases: `PREV_SITE` is
+the previous deploy folder (apart from `SITE_DIR`: neither may hold the other), and each release its `releases.json`
+lists is copied from it. A rebuild of a listed release (a page-only fix) must have the same build and memory; it keeps
+that release's old files, which tabs opened before the deploy still load, and its day, unless `RELEASE_DATE` gives
+one. Without `PREV_SITE` the site holds only this release. With `REMAP_JSON` the build fails unless the page carries
+that chunk map. After the assembly the script checks that `releases.json` names this build and that `/` loads the
+latest release's files. `node --test site/site-keep.test.mjs` tests the assembly and the chunk map check.
 
 For a Run it locally release, build the page with `KW_WASMDROID_LOCAL=1` (the page's texts for a local run),
 the phones' manifests in `unkernel/web/public/lineage/v6/`, `KW_WISP=ws://127.0.0.1:8497/wisp/` and `DISTRO_URL`

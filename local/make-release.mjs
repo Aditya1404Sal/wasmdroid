@@ -89,15 +89,16 @@ function zipFolder(dir) {
 	return Buffer.concat([...locals, cd, end]);
 }
 
-// The page.
-if (!existsSync(path.join(site, "index.html"))) throw new Error(`${site} has no index.html`);
+// The page. / is a copy of the latest release's page, whose files are under its folder /<id>/ (site/build-site.sh).
+for (const f of ["index.html", "releases.json"]) if (!existsSync(path.join(site, f))) throw new Error(`${site} has no ${f}`);
+const assets = path.join(site, JSON.parse(readFileSync(path.join(site, "releases.json"), "utf8")).at(-1).path, "assets");
 writeFileSync(path.join(out, "wasmdroid-page.zip"), zipFolder(site));
 const page = await entry("wasmdroid-page.zip");
 
 // The image, under the name the page loads it by.
 const imageSha = await sha256(a.image);
 const imageName = `android-${imageSha.slice(0, 16)}.erofs`;
-const pageText = readdirSync(path.join(site, "assets")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(path.join(site, "assets", f), "utf8")).join("\n");
+const pageText = readdirSync(assets).filter((f) => f.endsWith(".js")).map((f) => readFileSync(path.join(assets, f), "utf8")).join("\n");
 if (!pageText.includes(`/files/distros/${imageName}`)) throw new Error(`the page does not load /files/distros/${imageName}: build it with DISTRO_URL=/files/distros/${imageName}`);
 copyFileSync(a.image, path.join(out, imageName), constants.COPYFILE_FICLONE);
 const image = await entry(imageName, { key: `distros/${imageName}` });
