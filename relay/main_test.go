@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"net"
 	"os"
 	"strings"
@@ -23,7 +24,7 @@ func TestPrintsThreeLinesThenStoppedOnSignal(t *testing.T) {
 
 // In a terminal it prints the banner instead, and the same last line.
 func TestPrintsBannerThenStoppedOnSignal(t *testing.T) {
-	lk := lookFrom(envOf("COLORTERM", "truecolor"), true, 120, "darwin")
+	lk := lookFrom(envOf("COLORTERM", "truecolor", "TERM", "xterm"), true, 120, "darwin")
 	banner := bannerText(lk, defaultOrigin, defaultPort)
 	if !strings.Contains(banner, "https://wasmdroid.dev/?wisp=ws://127.0.0.1:6001/") {
 		t.Fatalf("banner %q", banner)
@@ -95,7 +96,7 @@ func TestPortInUse(t *testing.T) {
 }
 
 func TestLicenses(t *testing.T) {
-	for _, s := range []string{"MIT", "github.com/coder/websocket (ISC)", "Copyright (c) 2025 Coder", "Copyright 2009 The Go Authors."} {
+	for _, s := range []string{"MIT", "Android robot is reproduced or modified from work created and shared by Google", "https://creativecommons.org/licenses/by/3.0/", "github.com/coder/websocket (ISC)", "Copyright (c) 2025 Coder", "Copyright 2009 The Go Authors."} {
 		if !strings.Contains(licenses, s) {
 			t.Errorf("LICENSES.md lacks %q", s)
 		}
@@ -117,4 +118,58 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
+}
+
+// A pipe is no terminal, and what terminalOut hands back can be called.
+func TestTerminalOutOnAPipe(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	terminal, width, enable := terminalOut(w)
+	if terminal || width != 0 || enable == nil {
+		t.Fatalf("terminal %v, width %d, enable nil %v", terminal, width, enable == nil)
+	}
+	if restore, _ := enable(); restore != nil {
+		restore()
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
+
+// A write that fails does not stop the relay from serving until the signal.
+func TestRunServesWhenWritesFail(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	sig := make(chan os.Signal, 1)
+	code := make(chan int, 1)
+	go func() {
+		code <- run(ln, failingWriter{}, &Relay{Origin: defaultOrigin}, defaultPort, sig, look{colours24, 120})
+	}()
+	var conn net.Conn
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if conn, err = net.Dial("tcp", addr); err == nil {
+			conn.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not serving: %v", err)
+		}
+	}
+	select {
+	case c := <-code:
+		t.Fatalf("run returned %d before the signal", c)
+	case <-time.After(100 * time.Millisecond):
+	}
+	sig <- os.Interrupt
+	if c := <-code; c != 130 {
+		t.Fatalf("exit status %d, want 130", c)
+	}
 }

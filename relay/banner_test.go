@@ -47,13 +47,17 @@ func TestLookFrom(t *testing.T) {
 		{"TERM=dumb", []string{"TERM", "dumb", "COLORTERM", "truecolor"}, true, "linux", look{}},
 		{"NO_COLOR on Windows", []string{"NO_COLOR", "1"}, true, "windows", look{}},
 		{"Windows console without escape sequences", nil, false, "windows", look{}},
-		{"empty NO_COLOR", []string{"NO_COLOR", "", "COLORTERM", "truecolor"}, true, "darwin", look{colours24, 100}},
+		{"empty NO_COLOR", []string{"NO_COLOR", "", "COLORTERM", "truecolor", "TERM", "xterm"}, true, "darwin", look{colours24, 100}},
 		{"truecolor", []string{"COLORTERM", "truecolor", "TERM", "xterm-256color"}, true, "linux", look{colours24, 100}},
-		{"24BIT", []string{"COLORTERM", "24BIT"}, true, "darwin", look{colours24, 100}},
-		{"TrueColor", []string{"COLORTERM", "TrueColor"}, true, "darwin", look{colours24, 100}},
-		{"Windows console", nil, true, "windows", look{colours24, 100}},
+		{"24BIT", []string{"COLORTERM", "24BIT", "TERM", "xterm"}, true, "darwin", look{colours24, 100}},
+		{"TrueColor", []string{"COLORTERM", "TrueColor", "TERM", "xterm"}, true, "darwin", look{colours24, 100}},
+		{"Windows Terminal", []string{"WT_SESSION", "1b2c"}, true, "windows", look{colours24, 100}},
+		{"Windows console outside Windows Terminal", nil, true, "windows", look{}},
+		{"WT_SESSION off Windows is no matter", []string{"WT_SESSION", "1b2c", "TERM", "xterm"}, true, "darwin", look{colours256, 100}},
+		{"empty TERM", []string{"COLORTERM", "truecolor"}, true, "linux", look{}},
+		{"no TERM at all", nil, true, "darwin", look{}},
 		{"no COLORTERM", []string{"TERM", "xterm-256color"}, true, "darwin", look{colours256, 100}},
-		{"COLORTERM=yes", []string{"COLORTERM", "yes"}, true, "linux", look{colours256, 100}},
+		{"COLORTERM=yes", []string{"COLORTERM", "yes", "TERM", "xterm"}, true, "linux", look{colours256, 100}},
 	} {
 		if got := lookFrom(envOf(c.env...), c.terminal, 100, c.goos); got != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
@@ -128,9 +132,9 @@ func TestLayoutByWidth(t *testing.T) {
 		widths  []int
 		layouts string // A, C or - (the plain lines) for each width
 	}{
-		{defaultOrigin, defaultPort, []int{200, 106, 105, 80, 72, 71, 60, 1}, "AACCC---"},
-		// A longer link widens the box past the wordmark: A needs 2 + 31 + 3 + the box, C 2 + the box.
-		{long, 65535, []int{2 + 31 + 3 + boxWidth, 2 + 31 + 3 + boxWidth - 1, 2 + boxWidth, 2 + boxWidth - 1, 0}, "ACC-C"},
+		{defaultOrigin, defaultPort, []int{200, 107, 106, 80, 73, 72, 60, 1}, "AACCC---"},
+		// A longer link widens the box past the wordmark: A needs 2 + 31 + 3 + the box, C 2 + the box, each one more.
+		{long, 65535, []int{2 + 31 + 3 + boxWidth + 1, 2 + 31 + 3 + boxWidth, 2 + boxWidth + 1, 2 + boxWidth, 0}, "ACC-C"},
 	} {
 		for i, w := range c.widths {
 			text := bannerText(look{colours24, w}, c.origin, c.port)
@@ -186,7 +190,7 @@ func TestBoxHoldsTheRelaysWords(t *testing.T) {
 		{defaultOrigin, defaultPort, 48},
 		{"https://relay-test.preview.wasmdroid.dev", 65535, 68},
 	} {
-		words, inner := relayBox(c.origin, c.port)
+		words, inner := relayBox(c.origin, c.port, boxMin)
 		link := fmt.Sprintf("%s/?wisp=ws://127.0.0.1:%d/", c.origin, c.port)
 		if inner != c.inner || inner != max(len(link), 48) {
 			t.Errorf("%s: inner width %d, want %d", c.origin, inner, c.inner)
@@ -215,7 +219,7 @@ func TestBoxHoldsTheRelaysWords(t *testing.T) {
 			}
 		}
 	}
-	words, _ := relayBox(defaultOrigin, defaultPort)
+	words, _ := relayBox(defaultOrigin, defaultPort, boxMin)
 	want := []boxLine{
 		{"", "Chrome may ask to let wasmdroid reach devices on"},
 		{"", "your local network: allow it."},

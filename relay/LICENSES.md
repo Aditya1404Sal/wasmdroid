@@ -1,7 +1,11 @@
 # wasmdroid-relay's licenses
 
 wasmdroid-relay is MIT. The program is built with the Go toolchain and carries Go's standard library and runtime
-(BSD-3-Clause) and github.com/coder/websocket v1.8.15 (ISC). `wasmdroid-relay -licenses` prints this file.
+(BSD-3-Clause), github.com/coder/websocket v1.8.15 (ISC) and the wasmdroid mascot (below). `wasmdroid-relay -licenses` prints this file.
+
+## The wasmdroid mascot
+
+For the wasmdroid mascot, where it is modelled on the Android robot: The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License (https://creativecommons.org/licenses/by/3.0/).
 
 ## wasmdroid-relay (MIT)
 

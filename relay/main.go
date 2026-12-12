@@ -78,8 +78,18 @@ func main() {
 	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
-	terminal, width, restore := terminalOut(os.Stdout)
-	code := run(ln, os.Stdout, &Relay{Origin: o}, *port, sig, lookFrom(os.Getenv, terminal, width, runtime.GOOS))
+	terminal, width, enable := terminalOut(os.Stdout)
+	lk := lookFrom(os.Getenv, terminal, width, runtime.GOOS)
+	restore := func() {}
+	if lk.colours != 0 {
+		// Escape sequences go on only for a banner; if they will not, the plain lines.
+		if r, ok := enable(); ok {
+			restore = r
+		} else {
+			lk = look{}
+		}
+	}
+	code := run(ln, os.Stdout, &Relay{Origin: o}, *port, sig, lk)
 	restore()
 	os.Exit(code)
 }

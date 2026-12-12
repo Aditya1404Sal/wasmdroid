@@ -27,7 +27,10 @@ func lookFrom(getenv func(string) string, terminal bool, width int, goos string)
 	if !terminal || getenv("NO_COLOR") != "" || getenv("TERM") == "dumb" {
 		return look{}
 	}
-	// On Windows the console counts as a terminal only once its escape sequences are on, and then it has 24-bit colour.
+	// Windows has no TERM; only Windows Terminal is known to draw the box and block characters one column wide.
+	if goos == "windows" && getenv("WT_SESSION") == "" || goos != "windows" && getenv("TERM") == "" {
+		return look{}
+	}
 	if c := strings.ToLower(getenv("COLORTERM")); c == "truecolor" || c == "24bit" || goos == "windows" {
 		return look{colours: colours24, width: width}
 	}
@@ -56,7 +59,7 @@ const (
 const (
 	indent     = 2  // before the banner
 	gap        = 3  // between the mascot and the wordmark and box (layout A)
-	boxMin     = 48 // the box's least inner width
+	boxMin     = 48 // the box's least inner width in layout A
 	boxBorders = 4  // "│ " and " │"
 )
 
@@ -67,27 +70,28 @@ func bannerText(lk look, origin string, port int) string {
 		return ""
 	}
 	mascot := halfBlocks(picture(mascotRows, mascotInks), lk.colours)
-	words, inner := relayBox(origin, port)
-	right := halfBlocks(picture(wordmarkRows, wordmarkInks), lk.colours)
-	right = append(right, "")
-	right = append(right, box(words, inner, lk.colours)...)
-	rightWidth := max(utf8.RuneCountInString(wordmarkRows[0]), inner+boxBorders)
+	wordmark := halfBlocks(picture(wordmarkRows, wordmarkInks), lk.colours)
+	wordWidth := utf8.RuneCountInString(wordmarkRows[0])
 	mascotWidth := utf8.RuneCountInString(mascotRows[0])
-	needA, needC := indent+mascotWidth+gap+rightWidth, indent+rightWidth
+	// Layout A's box is boxMin wide at least; layout C's is as wide as the wordmark. A terminal needs one column more.
+	rightA := newRight(wordmark, origin, port, boxMin, lk.colours)
+	rightC := newRight(wordmark, origin, port, wordWidth-boxBorders, lk.colours)
+	needA := indent + mascotWidth + gap + max(wordWidth, rightA.width)
+	needC := indent + max(wordWidth, rightC.width)
 	width := lk.width
 	if width == 0 {
-		width = needC
+		width = needC + 1
 	}
 	var lines []string
 	switch {
-	case width >= needA:
-		n := max(len(mascot), len(right))
+	case width > needA:
+		n := max(len(mascot), len(rightA.lines))
 		left := column(mascot, n, spaces(mascotWidth))
-		for i, r := range column(right, n, "") {
+		for i, r := range column(rightA.lines, n, "") {
 			lines = append(lines, spaces(indent)+left[i]+spaces(gap)+r)
 		}
-	case width >= needC:
-		for _, r := range right {
+	case width > needC:
+		for _, r := range rightC.lines {
 			lines = append(lines, spaces(indent)+r)
 		}
 	default:
@@ -97,6 +101,19 @@ func bannerText(lk look, origin string, port int) string {
 		lines[i] = strings.TrimRight(l, " ")
 	}
 	return "\n" + strings.Join(lines, "\n") + "\n\n"
+}
+
+// rightColumn is the wordmark over the relay's box and its width in columns.
+type rightColumn struct {
+	lines []string
+	width int
+}
+
+// newRight puts the box, at least minInner columns wide inside, under the wordmark.
+func newRight(wordmark []string, origin string, port, minInner, colours int) rightColumn {
+	words, inner := relayBox(origin, port, minInner)
+	lines := append(append(append([]string{}, wordmark...), ""), box(words, inner, colours)...)
+	return rightColumn{lines, inner + boxBorders}
 }
 
 // column centres lines vertically in n rows, filling the rest with blank.
@@ -224,10 +241,10 @@ type boxLine struct{ sgr, text string }
 
 // relayBox is the box's words, the same as the plain lines': sayRuns in bold, the link alone on its line and unstyled
 // so terminals find it, then sayAllow wrapped at spaces, its last sentence (how to stop) dim. inner is the box's width.
-func relayBox(origin string, port int) (lines []boxLine, inner int) {
+func relayBox(origin string, port, minInner int) (lines []boxLine, inner int) {
 	label, linkFormat, _ := strings.Cut(sayLink, ": ")
 	link := fmt.Sprintf(linkFormat, origin, port)
-	inner = max(utf8.RuneCountInString(link), boxMin)
+	inner = max(utf8.RuneCountInString(link), minInner)
 	lines = []boxLine{{bold, sayRuns}, {"", label + ":"}, {"", link}}
 	sentences := strings.SplitAfter(sayAllow, ". ")
 	for i, s := range sentences {

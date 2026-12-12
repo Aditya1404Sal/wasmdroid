@@ -26,24 +26,25 @@ type consoleScreenBufferInfo struct {
 	maxWindow                [2]int16
 }
 
-// terminalOut tells whether f is a console that takes escape sequences (it turns them on) and its width in columns;
-// restore gives the console its mode back.
-func terminalOut(f *os.File) (terminal bool, width int, restore func()) {
-	restore = func() {}
+// terminalOut tells whether f is a console and its width in columns; enable turns its escape sequences on and returns
+// what gives the console its mode back, or not ok when they cannot be turned on.
+func terminalOut(f *os.File) (terminal bool, width int, enable func() (restore func(), ok bool)) {
 	h := f.Fd()
 	var mode uint32
 	if ok, _, _ := getConsoleMode.Call(h, uintptr(unsafe.Pointer(&mode))); ok == 0 {
-		return false, 0, restore // a pipe or a file
-	}
-	if mode&enableVirtualTerminalProcessing == 0 {
-		if ok, _, _ := setConsoleMode.Call(h, uintptr(mode|enableVirtualTerminalProcessing)); ok == 0 {
-			return false, 0, restore // a console without escape sequences: the plain lines
-		}
-		restore = func() { setConsoleMode.Call(h, uintptr(mode)) }
+		return false, 0, func() (func(), bool) { return func() {}, false } // a pipe or a file
 	}
 	var info consoleScreenBufferInfo
 	if ok, _, _ := getConsoleScreenBufferInfo.Call(h, uintptr(unsafe.Pointer(&info))); ok != 0 {
 		width = int(info.right - info.left + 1)
 	}
-	return true, width, restore
+	return true, width, func() (func(), bool) {
+		if mode&enableVirtualTerminalProcessing != 0 {
+			return func() {}, true
+		}
+		if ok, _, _ := setConsoleMode.Call(h, uintptr(mode|enableVirtualTerminalProcessing)); ok == 0 {
+			return nil, false
+		}
+		return func() { setConsoleMode.Call(h, uintptr(mode)) }, true
+	}
 }
