@@ -27,12 +27,12 @@
 
 	# Each system's program and its SHA-256: SHA256SUMS of relay/build.sh, as is (relay.sh holds the same lines).
 	$Sums = @'
-3069d11c4b75aaabb7c0ed511d696e827091ea377423b2d65553ea5f0f3ce6cd  wasmdroid-relay-darwin-amd64
-916b473c3c36302915a931417e267dbe03baa34a082e841e0068ff781c5aea7a  wasmdroid-relay-darwin-arm64
-5649ee8fb02386d27b47836768ae0ab8dde5144fc09be40b0c1dfd48677566d1  wasmdroid-relay-linux-amd64
-89f82f6360266501d93d9de3210a42d99dabd72059cdfe2701d18655fa0d667e  wasmdroid-relay-linux-arm64
-3391f9bb32041ffe7a9ce10f837c55b7c81ea6c418f0534f4fd76e631ba1dc05  wasmdroid-relay-windows-amd64.exe
-c25f9fd6e94c034f649b24abe08c94fd65c2a85077bff6dd5362c4b31cb185d4  wasmdroid-relay-windows-arm64.exe
+97f306db13c8203e8e2e2cea135e84feb9db9765b9117e85d093e0fef599cf0a  wasmdroid-relay-darwin-amd64
+52d35597567e7531f747fdacdff48099820175fe4a331c337bceee0e9c679485  wasmdroid-relay-darwin-arm64
+c9aa5e4d8180c8b08bcaa865cabd345863a280a4983971e1c8ba1128a61852ad  wasmdroid-relay-linux-amd64
+84bc783d9e4f02196d585a64c8e22bef54a7f916b4c6838f710475e9cfd4406b  wasmdroid-relay-linux-arm64
+25b2f0341b2ff9bef37bbde5e494d0a01b34769374cedcd58caadcdb3a363031  wasmdroid-relay-windows-amd64.exe
+a71ef32b3dba3f8840658a7b135f908fa21052faf79245e686ee3ca19ce3c66a  wasmdroid-relay-windows-arm64.exe
 '@
 
 	if ($Port -notmatch '^[1-9][0-9]{0,4}$' -or [int]$Port -gt 65535) {
