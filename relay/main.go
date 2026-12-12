@@ -34,7 +34,8 @@ const (
 	exitInUse     = 3
 )
 
-// What it prints once it listens: the page's RELAY_SCRIPT_SAYS for the default origin and port.
+// What it prints once it listens: the page's RELAY_SCRIPT_SAYS for the default origin and port. A terminal gets them in
+// the start-up banner's box (banner.go).
 const (
 	sayRuns    = "Your relay runs on this computer."
 	sayLink    = "Open this link to use it: %s/?wisp=ws://127.0.0.1:%d/"
@@ -77,16 +78,23 @@ func main() {
 	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
-	os.Exit(run(ln, os.Stdout, &Relay{Origin: o}, *port, sig))
+	terminal, width, restore := terminalOut(os.Stdout)
+	code := run(ln, os.Stdout, &Relay{Origin: o}, *port, sig, lookFrom(os.Getenv, terminal, width, runtime.GOOS))
+	restore()
+	os.Exit(code)
 }
 
-// run serves on ln until a signal comes, then prints sayStopped; it returns the exit status.
-func run(ln net.Listener, out io.Writer, r *Relay, port int, sig <-chan os.Signal) int {
+// run serves on ln until a signal comes, then prints sayStopped; it returns the exit status. lk is how it prints.
+func run(ln net.Listener, out io.Writer, r *Relay, port int, sig <-chan os.Signal, lk look) int {
 	// No log: the server's own error lines could name addresses.
 	srv := &http.Server{Handler: r, ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
-	fmt.Fprintf(out, "%s\n"+sayLink+"\n%s\n", sayRuns, r.Origin, port, sayAllow)
+	if banner := bannerText(lk, r.Origin, port); banner != "" {
+		fmt.Fprint(out, banner)
+	} else {
+		fmt.Fprintf(out, "%s\n"+sayLink+"\n%s\n", sayRuns, r.Origin, port, sayAllow)
+	}
 	select {
 	case s := <-sig:
 		srv.Close()

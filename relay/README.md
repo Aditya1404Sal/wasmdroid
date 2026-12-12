@@ -21,7 +21,9 @@ irm https://wasmdroid.dev/relay.ps1 | iex             # Windows (PowerShell 5.1 
   (`https://wasmdroid.dev`, or `WASMDROID_RELAY_ORIGIN`), and refuses connections to this computer, to its networks and
   to the special address ranges (loopback, private, link-local, unique local, 100.64.0.0/10, multicast, reserved,
   documentation, 6to4; the IPv4 address inside IPv4-mapped and NAT64 addresses), checked after the name lookup on the
-  address it connects to. It writes no log, prints the page's link once it listens, and stops on Ctrl+C.
+  address it connects to. It writes no log, prints the page's link once it listens, and stops on Ctrl+C. In a terminal
+  it shows a banner (the mascot, the wordmark and those lines in a box); with `NO_COLOR` set, `TERM=dumb`, or its output
+  in a pipe or a file, it prints the plain lines.
 - `build.sh`: the build of the six programs the scripts fetch, and their `SHA256SUMS`.
 - `scripts.test.mjs`: the scripts' checks (Node, no dependencies); `go test ./...`: the program's.
 

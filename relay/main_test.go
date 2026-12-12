@@ -13,9 +13,28 @@ import (
 	"time"
 )
 
-// What it prints, for the default origin and port: the page's RELAY_SCRIPT_SAYS (scripts.test.mjs checks the page's
-// file against these constants).
+// What it prints in the plain look, for the default origin and port: the page's RELAY_SCRIPT_SAYS (scripts.test.mjs
+// checks the page's file against these constants).
 func TestPrintsThreeLinesThenStoppedOnSignal(t *testing.T) {
+	runUntilStopped(t, look{}, "Your relay runs on this computer.\n"+
+		"Open this link to use it: https://wasmdroid.dev/?wisp=ws://127.0.0.1:6001/\n"+
+		"Chrome may ask to let wasmdroid reach devices on your local network: allow it. Press Ctrl+C to stop the relay.\n")
+}
+
+// In a terminal it prints the banner instead, and the same last line.
+func TestPrintsBannerThenStoppedOnSignal(t *testing.T) {
+	lk := lookFrom(envOf("COLORTERM", "truecolor"), true, 120, "darwin")
+	banner := bannerText(lk, defaultOrigin, defaultPort)
+	if !strings.Contains(banner, "https://wasmdroid.dev/?wisp=ws://127.0.0.1:6001/") {
+		t.Fatalf("banner %q", banner)
+	}
+	runUntilStopped(t, lk, banner)
+}
+
+// runUntilStopped runs the relay on a free port for the default origin and port until it printed want, then sends
+// Ctrl+C: it must exit with 130 after "The relay stopped." and free the port.
+func runUntilStopped(t *testing.T, lk look, want string) {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -24,10 +43,7 @@ func TestPrintsThreeLinesThenStoppedOnSignal(t *testing.T) {
 	var out syncBuffer
 	sig := make(chan os.Signal, 1)
 	code := make(chan int, 1)
-	go func() { code <- run(ln, &out, &Relay{Origin: normalizeOrigin("")}, defaultPort, sig) }()
-	want := "Your relay runs on this computer.\n" +
-		"Open this link to use it: https://wasmdroid.dev/?wisp=ws://127.0.0.1:6001/\n" +
-		"Chrome may ask to let wasmdroid reach devices on your local network: allow it. Press Ctrl+C to stop the relay.\n"
+	go func() { code <- run(ln, &out, &Relay{Origin: normalizeOrigin("")}, defaultPort, sig, lk) }()
 	for deadline := time.Now().Add(5 * time.Second); out.String() != want; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("printed %q", out.String())
