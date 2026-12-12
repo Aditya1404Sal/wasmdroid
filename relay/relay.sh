@@ -22,12 +22,12 @@ FROM=https://wasmdroid.dev/relay
 
 # Each system's program and its SHA-256: SHA256SUMS of relay/build.sh, as is (relay.ps1 holds the same lines).
 SUMS='
-97f306db13c8203e8e2e2cea135e84feb9db9765b9117e85d093e0fef599cf0a  wasmdroid-relay-darwin-amd64
-52d35597567e7531f747fdacdff48099820175fe4a331c337bceee0e9c679485  wasmdroid-relay-darwin-arm64
-c9aa5e4d8180c8b08bcaa865cabd345863a280a4983971e1c8ba1128a61852ad  wasmdroid-relay-linux-amd64
-84bc783d9e4f02196d585a64c8e22bef54a7f916b4c6838f710475e9cfd4406b  wasmdroid-relay-linux-arm64
-25b2f0341b2ff9bef37bbde5e494d0a01b34769374cedcd58caadcdb3a363031  wasmdroid-relay-windows-amd64.exe
-a71ef32b3dba3f8840658a7b135f908fa21052faf79245e686ee3ca19ce3c66a  wasmdroid-relay-windows-arm64.exe
+e1bea805efdc71bdab1e967e75591868b10019605c03ca8ff691aad5b811127b  wasmdroid-relay-darwin-amd64
+6dbb53ed72909f24342c855b79c265d7646656ae99e7dd9542e6774ab9c57374  wasmdroid-relay-darwin-arm64
+73be036b5596892519670bc94082759454a2fbb1649a48bfd354edb9f5a86392  wasmdroid-relay-linux-amd64
+8db5592ca7652697224f7befd9147e2fa4173e423d7a9e1ff9f26539c86fbd3d  wasmdroid-relay-linux-arm64
+a98e56a82119ebb8741e00bf2051cce41e6370d7f5fa4e0858c52b1be6af6982  wasmdroid-relay-windows-amd64.exe
+a98838640bd81454801fe7caed7a6cadb1c6eff3c9620ec8b837ec83f7c7e725  wasmdroid-relay-windows-arm64.exe
 '
 
 say() { printf '%s\n' "$*"; }
