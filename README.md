@@ -9,6 +9,8 @@ wasmdroid is an independent open-source project. It is not affiliated with, endo
 
 For the wasmdroid mascot, where it is modelled on the Android robot: The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/).
 
+繁體中文版：[README.zh-TW.md](README.zh-TW.md)
+
 Android 17 (LineageOS 24) running entirely in a browser tab: https://wasmdroid.dev
 
 <p align="center">
