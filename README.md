@@ -9,7 +9,7 @@ wasmdroid is an independent open-source project. It is not affiliated with, endo
 
 For the wasmdroid mascot, where it is modelled on the Android robot: The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/).
 
-Android 17 (LineageOS 24) running entirely in a browser tab: https://wasmdroid.dev
+Android 15, 16 and 17 (LineageOS 22.2, 23.2 and 24) running entirely in a browser tab: https://wasmdroid.dev
 
 <p align="center">
   <picture>
@@ -60,9 +60,12 @@ WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdro
 
 ## What you can do
 
-- Start Android 17 in a tab: the phone is ready to touch about 2.6 s after Start.
+- Choose Android 15, 16 or 17, then start it in a tab: the phone is ready to touch about 2.6 s after Start.
+- Each version keeps its own saved phone and its own data. Save and switch saves your phone, then opens another
+  version; it gets that version's files while it saves. A shared phone or a phone file opens on its own version.
 - Use the phone on a stage with its controls beside it. The settings have two groups: Phone (CPUs 4 or 8, Screen
-  1080p or 1440p, Theme Auto, Dark or Light) and Internet (wasmdroid's relay or a private relay).
+  1080p or 1440p, Theme Auto, Dark or Light) and Internet (wasmdroid's relay or a private relay). Android 15 and 16
+  start from one saved phone, 1440p with 4 CPUs; Android 17 has saved phones for both screens and both CPU counts.
 - Browse the internet in the phone.
 - Sign in with a Google account (Google Play services through microG) and install apps with Aurora Store.
 - Install your own apps: drop or pick a `.apk`, or an app bundle (`.apks`, `.xapk`, `.apkm`). Games in `.xapk` files
@@ -85,16 +88,16 @@ WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdro
 ## How it works
 
 unkernel runs the real Linux kernel as WebAssembly. For Android there is a kernel variant with binder, BPF and a touch
-screen. LineageOS 24's arm64 code runs on unkernel's arm64 emulator, whose JIT translates it to WebAssembly, on 4 or 8
+screen. LineageOS's arm64 code runs on unkernel's arm64 emulator, whose JIT translates it to WebAssembly, on 4 or 8
 CPUs that share one memory.
 
 Android draws with OpenGL ES through Mesa's virgl driver. virglrenderer, compiled to WebAssembly, replays the drawing
 on WebGL2.
 
 The page restores a snapshot of a phone that has already booted (a cold boot takes about a minute). Before you press
-Start it downloads the snapshot plus the part of the 900 MB system image that a restored phone reads first (about
-400 MB in all); the rest streams in after Start. Everything is kept in the browser (OPFS) and checked by SHA-256, so
-the next visit downloads nothing.
+Start it downloads the snapshot plus the part of the system image (about 750 to 850 MB, by version) that a restored
+phone reads first (about 400 MB in all); the rest streams in after Start. Everything is kept in the browser (OPFS) and
+checked by SHA-256, so the next visit downloads nothing.
 
 The phone has internet: its network card speaks Wisp (TCP and UDP over one WebSocket) to a relay, the one chosen
 under Internet in the settings. wasmdroid's relay is a Wisp server in Finland. It lets in only visitors who passed the
@@ -142,6 +145,7 @@ node local/run.mjs
 
 Then open http://127.0.0.1:8497. Ctrl+C stops it.
 
+- The local run serves Android 17 only.
 - The first run downloads the page, the Android image and the phone for 1080 with 4 CPUs (about 1.3 GB) into
   `local-data/`, and checks each file's SHA-256. Later runs download nothing.
 - The other phones (1440, 8 CPUs) download when you pick them in the page. `node local/run.mjs --all` downloads them
@@ -251,4 +255,4 @@ MIT for this repo (see `LICENSE`). The relay's programs also carry Go's standard
 [github.com/coder/websocket](https://github.com/coder/websocket) (ISC): `relay/LICENSES.md`. The `unkernel` submodule
 keeps its own licenses: GPL-2.0-or-later unless a file says otherwise, GPL-2.0-only for the Linux kernel patches, and
 MIT for the JavaScript SDK and the page (`js/`, `web/`).
-The Android image that the site serves holds LineageOS and six F-Droid apps (Calculator, Notes and File Manager from Fossify, Etar, Fennec F-Droid and Aurora Store) and microG, each under its own license.
+The Android images that the site serves, one per Android version, hold LineageOS and six F-Droid apps (Calculator, Notes and File Manager from Fossify, Etar, Fennec F-Droid and Aurora Store) and microG, each under its own license. [Legal](https://wasmdroid.dev/legal) lists the sources of each version.
