@@ -569,3 +569,87 @@ func waitUntil(t *testing.T, what string, ok func() bool) {
 		}
 	}
 }
+
+// A client that never reads must not hold up the page's other frames: its withdraw still closes the port.
+func TestAdbStalledClientLeavesWithdrawRead(t *testing.T) {
+	srv, _ := adbServer(t, testAdbBase)
+	tb := adbDial(t, srv)
+	_, _, sent := stallClient(t, tb, 16<<20)
+	go func() {
+		<-sent
+		tb.c.Write(tb.ctx, websocket.MessageBinary, adbFrame{op: adbWithdraw, phone: 0}.encode())
+	}()
+	waitRefused(t, testAdbBase)
+}
+
+// The same for the end of the page's WebSocket.
+func TestAdbStalledClientLeavesTheEndRead(t *testing.T) {
+	srv, _ := adbServer(t, testAdbBase)
+	tb := adbDial(t, srv)
+	_, _, sent := stallClient(t, tb, 16<<20)
+	select {
+	case <-sent:
+	case <-time.After(3 * time.Second):
+	}
+	tb.c.CloseNow()
+	waitRefused(t, testAdbBase)
+}
+
+// stallClient offers phone 0 and connects a client that never reads; the page then sends it size bytes in 64 KiB
+// frames from another goroutine. It returns the client, its conn and a channel closed once those frames are written.
+func stallClient(t *testing.T, tb *tab, size int) (net.Conn, uint32, <-chan struct{}) {
+	t.Helper()
+	tb.offer(0, testAdbBase)
+	cl := dialPort(t, testAdbBase)
+	conn := tb.expect(adbOpen, 0).conn
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		frame := adbFrame{op: adbData, phone: 0, conn: conn, data: make([]byte, 64<<10)}.encode()
+		for range size / (64 << 10) {
+			if tb.c.Write(tb.ctx, websocket.MessageBinary, frame) != nil {
+				return
+			}
+		}
+	}()
+	return cl, conn, sent
+}
+
+// A client whose queue stays full past the stall time is closed and the page told; the phone takes the next client.
+func TestAdbStalledClientIsClosedAfterAWhile(t *testing.T) {
+	srv, _ := adbServer(t, testAdbBase, func(a *Adb) { a.stall = 300 * time.Millisecond })
+	tb := adbDial(t, srv)
+	start := time.Now()
+	cl, conn, _ := stallClient(t, tb, 8<<20)
+	expectClosedAfterStall(t, tb, cl, conn)
+	if d := time.Since(start); d < 300*time.Millisecond {
+		t.Fatalf("closed after %v, before the stall time", d)
+	}
+	dialPort(t, testAdbBase)
+	if f := tb.expect(adbOpen, 0); f.conn == conn {
+		t.Fatalf("conn %d again", f.conn)
+	}
+}
+
+// More than adbQueueMax queued closes the client at once, whatever the stall time.
+func TestAdbOverfullQueueClosesTheClient(t *testing.T) {
+	srv, _ := adbServer(t, testAdbBase, func(a *Adb) { a.stall = time.Hour })
+	tb := adbDial(t, srv)
+	cl, conn, _ := stallClient(t, tb, adbQueueMax+8<<20)
+	expectClosedAfterStall(t, tb, cl, conn)
+}
+
+// expectClosedAfterStall waits for the relay's close of conn (nothing else may come first); the client, reading at
+// last, gets what the relay had written and then its end.
+func expectClosedAfterStall(t *testing.T, tb *tab, cl net.Conn, conn uint32) {
+	t.Helper()
+	if f := tb.expect(adbClose, 0); f.conn != conn {
+		t.Fatalf("close of conn %d, want %d", f.conn, conn)
+	}
+	cl.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.Copy(io.Discard, cl); err != nil {
+		if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			t.Fatal("the client stayed open")
+		}
+	}
+}

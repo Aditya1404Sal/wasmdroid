@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -28,7 +29,12 @@ const (
 	adbPhones   = 8
 	adbHeader   = 6
 	adbReadSize = 64 << 10
-	adbQueue    = 64 // the page's frames a connection buffers towards its client
+
+	// The page's bytes wait for a client that does not read without holding up the page's other frames: a queue
+	// full (adbQueueFull) for adbStall, or over adbQueueMax, closes that client.
+	adbQueueFull = adbWindow
+	adbQueueMax  = 16 * adbWindow
+	adbStall     = 5 * time.Second
 
 	adbOffer     = 1 // page to relay
 	adbWithdraw  = 2 // page to relay
@@ -103,8 +109,9 @@ type Adb struct {
 	Phones   int                                                 // phones 0 to Phones-1; 0 is adbPhones
 	Listen   func(network, address string) (net.Listener, error) // nil is net.Listen
 
-	mu   sync.Mutex
-	held map[int]*adbPage // guarded by mu: the page that holds each phone
+	stall time.Duration // 0 is adbStall (tests shorten it)
+	mu    sync.Mutex
+	held  map[int]*adbPage // guarded by mu: the page that holds each phone
 }
 
 func (a *Adb) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -152,6 +159,13 @@ func (a *Adb) phones() int {
 		return a.Phones
 	}
 	return adbPhones
+}
+
+func (a *Adb) stallTime() time.Duration {
+	if a.stall > 0 {
+		return a.stall
+	}
+	return adbStall
 }
 
 func (a *Adb) listen(network, address string) (net.Listener, error) {
@@ -210,13 +224,18 @@ type adbConn struct {
 	ph   *adbPhone
 	id   uint32
 	tcp  net.Conn
-	in   chan []byte // the page's bytes for the client; nil: the page's close, after the bytes before it
+	more chan struct{} // one slot: the queue has something for toClient
 	done chan struct{}
 	once sync.Once
 	mu   sync.Mutex
 	cond sync.Cond // on mu: the window opened or the connection ended
 	// guarded by mu
-	unacked int // bytes sent to the page and not yet credited
+	unacked int      // bytes sent to the page and not yet credited
+	queue   [][]byte // the page's bytes for the client, in order; nil: the page's close, after the bytes before it
+	queued  int      // bytes in queue and in the write under way
+	full    bool     // queued has stayed at adbQueueFull or more since fullGen began
+	fullGen int
+	closing bool // the page's close is queued
 	ended   bool
 	quiet   bool // the page knows of the end: no close frame
 }
@@ -345,7 +364,7 @@ func (p *adbPage) accept(ph *adbPhone) {
 			continue
 		}
 		p.lastConn++
-		c := &adbConn{p: p, ph: ph, id: p.lastConn, tcp: tcp, in: make(chan []byte, adbQueue), done: make(chan struct{})}
+		c := &adbConn{p: p, ph: ph, id: p.lastConn, tcp: tcp, more: make(chan struct{}, 1), done: make(chan struct{})}
 		c.cond.L = &c.mu
 		ph.client = c
 		p.conns[c.id] = c
@@ -359,11 +378,41 @@ func (p *adbPage) accept(ph *adbPhone) {
 	}
 }
 
-// put queues the page's bytes for the client (nil: its close), waiting while the queue is full.
+// put queues the page's bytes for the client (nil: its close) and never waits, so the page's other frames are read.
 func (c *adbConn) put(b []byte) {
+	c.mu.Lock()
+	if c.ended || c.closing {
+		c.mu.Unlock()
+		return
+	}
+	if c.queued+len(b) > adbQueueMax {
+		c.mu.Unlock()
+		c.end(false)
+		return
+	}
+	c.queue = append(c.queue, b)
+	c.queued += len(b)
+	c.closing = b == nil
+	if c.queued >= adbQueueFull && !c.full {
+		c.full = true
+		c.fullGen++
+		gen := c.fullGen
+		time.AfterFunc(c.p.a.stallTime(), func() { c.stalled(gen) })
+	}
+	c.mu.Unlock()
 	select {
-	case c.in <- b:
-	case <-c.done:
+	case c.more <- struct{}{}:
+	default:
+	}
+}
+
+// stalled closes the client, telling the page, when its queue has stayed full since fullGen gen began.
+func (c *adbConn) stalled(gen int) {
+	c.mu.Lock()
+	still := c.full && c.fullGen == gen
+	c.mu.Unlock()
+	if still {
+		c.end(false)
 	}
 }
 
@@ -376,18 +425,33 @@ func (c *adbConn) credited(n int) {
 
 func (c *adbConn) toClient() {
 	for {
-		select {
-		case <-c.done:
+		c.mu.Lock()
+		if len(c.queue) == 0 {
+			c.mu.Unlock()
+			select {
+			case <-c.more:
+				continue
+			case <-c.done:
+				return
+			}
+		}
+		b := c.queue[0]
+		c.queue[0] = nil
+		c.queue = c.queue[1:]
+		c.mu.Unlock()
+		if b == nil {
+			c.end(true)
 			return
-		case b := <-c.in:
-			if b == nil {
-				c.end(true)
-				return
-			}
-			if _, err := c.tcp.Write(b); err != nil {
-				c.end(false)
-				return
-			}
+		}
+		_, err := c.tcp.Write(b)
+		c.mu.Lock()
+		if c.queued -= len(b); c.queued < adbQueueFull {
+			c.full = false
+		}
+		c.mu.Unlock()
+		if err != nil {
+			c.end(false)
+			return
 		}
 	}
 }
@@ -433,6 +497,7 @@ func (c *adbConn) end(quiet bool) {
 	c.once.Do(func() {
 		c.mu.Lock()
 		c.ended, c.quiet = true, quiet
+		c.queue = nil
 		c.cond.Broadcast()
 		c.mu.Unlock()
 		close(c.done)

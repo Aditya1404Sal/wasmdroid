@@ -31,7 +31,10 @@ irm https://wasmdroid.dev/relay.ps1 | iex             # Windows (PowerShell 5.1 
   127.0.0.1 port 15555 + 2n (`-adb-port` sets phone 0's; the others follow), so `adb connect 127.0.0.1:15555` reaches
   phone 0. Nothing listens before a tab offers its phone, and the port closes when the tab withdraws it or closes. One
   adb client per phone at a time; a phone another tab holds, or a port in use, is answered busy. At most 1 MiB per
-  connection goes to the tab before the tab confirms it has passed those bytes on to the phone.
+  connection goes to the tab before the tab confirms it has passed those bytes on to the phone. An adb client that
+  leaves 1 MiB of the phone's bytes unread for 5 seconds, or 16 MiB at all, is closed. The programs that relay.sh and
+  relay.ps1 download gain the adb port with the next wasmdroid version; until then they are Wisp only (a build of this
+  folder has it).
 - `build.sh`: the build of the six programs the scripts fetch, and their `SHA256SUMS`.
 - `scripts.test.mjs`: the scripts' checks (Node, no dependencies); `go test ./...`: the program's.
 
