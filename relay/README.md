@@ -25,6 +25,13 @@ irm https://wasmdroid.dev/relay.ps1 | iex             # Windows (PowerShell 5.1 
   it shows a banner (the mascot, the wordmark and those lines in a box); with `NO_COLOR` set, `TERM=dumb`, or its output
   in a pipe or a file, it prints the plain lines. So it does in a terminal narrower than 73 columns and in a Windows
   console outside Windows Terminal; under 107 columns the banner has no mascot.
+- adb: the program also lets adb on this computer (Android Studio's included) reach the phone in a browser tab. With
+  adb allowed in the page's Debug panel, the tab opens a second WebSocket, on `/adb/` (protocol `wasmdroid-adb.1`, from
+  the page's origin only), and offers its phone number n (0 to 7, one per tab); while it does, the program listens on
+  127.0.0.1 port 15555 + 2n (`-adb-port` sets phone 0's; the others follow), so `adb connect 127.0.0.1:15555` reaches
+  phone 0. Nothing listens before a tab offers its phone, and the port closes when the tab withdraws it or closes. One
+  adb client per phone at a time; a phone another tab holds, or a port in use, is answered busy. At most 1 MiB per
+  connection goes to the tab before the tab confirms it has passed those bytes on to the phone.
 - `build.sh`: the build of the six programs the scripts fetch, and their `SHA256SUMS`.
 - `scripts.test.mjs`: the scripts' checks (Node, no dependencies); `go test ./...`: the program's.
 

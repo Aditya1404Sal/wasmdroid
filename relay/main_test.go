@@ -5,14 +5,26 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+// TestMain runs main instead of the tests when a test starts this program with WASMDROID_RELAY_ARGS.
+func TestMain(m *testing.M) {
+	if args, ok := os.LookupEnv("WASMDROID_RELAY_ARGS"); ok {
+		os.Args = append([]string{"wasmdroid-relay"}, strings.Fields(args)...)
+		main()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
 
 // What it prints in the plain look, for the default origin and port: the page's RELAY_SCRIPT_SAYS (scripts.test.mjs
 // checks the page's file against these constants).
@@ -44,7 +56,7 @@ func runUntilStopped(t *testing.T, lk look, want string) {
 	var out syncBuffer
 	sig := make(chan os.Signal, 1)
 	code := make(chan int, 1)
-	go func() { code <- run(ln, &out, &Relay{Origin: normalizeOrigin("")}, defaultPort, sig, lk) }()
+	go func() { code <- run(ln, &out, newServer(normalizeOrigin(""), testAdbBase), defaultPort, sig, lk) }()
 	for deadline := time.Now().Add(5 * time.Second); out.String() != want; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("printed %q", out.String())
@@ -151,7 +163,7 @@ func TestRunServesWhenWritesFail(t *testing.T) {
 	sig := make(chan os.Signal, 1)
 	code := make(chan int, 1)
 	go func() {
-		code <- run(ln, failingWriter{}, &Relay{Origin: defaultOrigin}, defaultPort, sig, look{colours24, 120})
+		code <- run(ln, failingWriter{}, newServer(defaultOrigin, testAdbBase), defaultPort, sig, look{colours24, 120})
 	}()
 	var conn net.Conn
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -171,5 +183,51 @@ func TestRunServesWhenWritesFail(t *testing.T) {
 	sig <- os.Interrupt
 	if c := <-code; c != 130 {
 		t.Fatalf("exit status %d, want 130", c)
+	}
+}
+
+// -adb-port is phone 0's port, and phone 7's (it plus 14) must be one too; each phone listens on 127.0.0.1 only.
+func TestAdbPortFlag(t *testing.T) {
+	for _, p := range []string{"0", "-1", "65522", "70000"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		cmd := exec.CommandContext(ctx, os.Args[0])
+		// -port 6002, a test port, in case the check ever let it listen.
+		cmd.Env = append(os.Environ(), "WASMDROID_RELAY_ARGS=-port 6002 -adb-port "+p)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		cancel()
+		if cmd.ProcessState == nil {
+			t.Fatal(err)
+		}
+		if code := cmd.ProcessState.ExitCode(); code != 2 || !strings.Contains(stderr.String(), "-adb-port") {
+			t.Errorf("-adb-port %s: exit status %d, %q", p, code, stderr.String())
+		}
+	}
+	var mu sync.Mutex
+	var got []net.Listener
+	srv, _ := adbServer(t, testAdbBase, func(a *Adb) {
+		a.Listen = func(network, address string) (net.Listener, error) {
+			ln, err := net.Listen(network, address)
+			if err == nil {
+				mu.Lock()
+				got = append(got, ln)
+				mu.Unlock()
+			}
+			return ln, err
+		}
+	})
+	tb := adbDial(t, srv)
+	tb.offer(0, testAdbBase)
+	tb.offer(7, testAdbBase+14)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 2 {
+		t.Fatalf("%d listeners", len(got))
+	}
+	for _, ln := range got {
+		if a, ok := ln.Addr().(*net.TCPAddr); !ok || !a.IP.Equal(net.IPv4(127, 0, 0, 1)) {
+			t.Errorf("a phone listens on %v", ln.Addr())
+		}
 	}
 }

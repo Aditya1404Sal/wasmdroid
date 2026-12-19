@@ -3,9 +3,10 @@
 
 // wasmdroid-relay is wasmdroid's local relay: a Wisp v1 server on 127.0.0.1 that takes WebSockets from one page origin
 // only and refuses connections to this computer, its networks and the special address ranges (policy.go). relay.sh
-// and relay.ps1 fetch it, check its SHA-256 and run it.
+// and relay.ps1 fetch it, check its SHA-256 and run it. On /adb/ it opens adb's port for a page's phone while the page
+// offers it (adb.go).
 //
-//	wasmdroid-relay [-port 6001] [-origin https://wasmdroid.dev]
+//	wasmdroid-relay [-port 6001] [-adb-port 15555] [-origin https://wasmdroid.dev]
 //
 // Exit status: 128 + the signal's number after Ctrl+C or TERM, 3 when the port is in use, 1 or 2 for other failures.
 package main
@@ -55,6 +56,7 @@ var licenses string
 
 func main() {
 	port := flag.Int("port", defaultPort, "the port on 127.0.0.1 (1 to 65535)")
+	adbPort := flag.Int("adb-port", adbBasePort, "phone 0's adb port on 127.0.0.1; phone n's is this plus 2n")
 	origin := flag.String("origin", defaultOrigin, "the one page origin whose WebSockets it takes")
 	showLicenses := flag.Bool("licenses", false, "print the licenses of the relay and of the code built into it")
 	flag.Parse()
@@ -64,6 +66,10 @@ func main() {
 	}
 	if flag.NArg() > 0 || *port < 1 || *port > 65535 {
 		fmt.Fprintln(os.Stderr, "wasmdroid-relay: give -port a number from 1 to 65535 (and no other arguments).")
+		os.Exit(2)
+	}
+	if last := 65535 - 2*(adbPhones-1); *adbPort < 1 || *adbPort > last {
+		fmt.Fprintf(os.Stderr, "wasmdroid-relay: give -adb-port a number from 1 to %d (phone %d's port is it plus %d).\n", last, adbPhones-1, 2*(adbPhones-1))
 		os.Exit(2)
 	}
 	o := normalizeOrigin(*origin)
@@ -89,13 +95,31 @@ func main() {
 			lk = look{}
 		}
 	}
-	code := run(ln, os.Stdout, &Relay{Origin: o}, *port, sig, lk)
+	code := run(ln, os.Stdout, newServer(o, *adbPort), *port, sig, lk)
 	restore()
 	os.Exit(code)
 }
 
+// server sends /adb/ to adb and every other path to the Wisp relay.
+type server struct {
+	*Relay
+	adb *Adb
+}
+
+func newServer(origin string, adbPort int) server {
+	return server{&Relay{Origin: origin}, &Adb{Origin: origin, BasePort: adbPort}}
+}
+
+func (s server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if req.URL.Path == "/adb/" {
+		s.adb.ServeHTTP(w, req)
+		return
+	}
+	s.Relay.ServeHTTP(w, req)
+}
+
 // run serves on ln until a signal comes, then prints sayStopped; it returns the exit status. lk is how it prints.
-func run(ln net.Listener, out io.Writer, r *Relay, port int, sig <-chan os.Signal, lk look) int {
+func run(ln net.Listener, out io.Writer, r server, port int, sig <-chan os.Signal, lk look) int {
 	// No log: the server's own error lines could name addresses.
 	srv := &http.Server{Handler: r, ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
 	served := make(chan error, 1)
