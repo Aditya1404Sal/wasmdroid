@@ -83,6 +83,15 @@ WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdro
   fetches a small program ([relay/](relay/README.md)), checks its SHA-256 and runs it on 127.0.0.1. No Python,
   nothing else to install. The page's relay guide has the command and a Use my relay button, which restarts Android
   with it.
+- Debug beside the phone: your app's crashes as they happen, a live log of one app, and the phone's screen, language,
+  time zone, location and network speed (4G, 3G, slow or offline). Download status saves the phone's setup, your app's
+  crashes and its recent log as one text file; the page adds no IDs, keys or internet addresses to it.
+- Use adb and Android Studio on the phone through your own relay: turn on Allow adb in Debug, run the relay, then
+  `adb connect 127.0.0.1:15555` on that computer ([relay/](relay/README.md) has the details).
+- Run several phones: one per tab, also of the same Android version. Each has a name, saves on its own and shows in
+  Saved phones, where you open, rename, download or delete it. The phones of one browser share a local network
+  (10.0.2.15, 10.0.2.16, ...), for LAN games and nearby search.
+- Every new phone gets IDs of its own: its Android ID and the IDs its apps make are not the same for every visitor.
 - Read What's new, Report a problem, Delete download, Restart Android.
 
 ## How it works
@@ -130,6 +139,10 @@ which no request carries, and both pages derive the room and the check words fro
   hotels: download a copy and send the file instead.
 - Files: Add files takes files, not folders. One save from Get files is up to 1 GB.
 - arm64 apps only.
+- Several phones: at most 8 in one browser. The local network between them stays inside that browser: no other browser
+  or computer reaches it, and it has no IPv6.
+- adb works only from the computer that runs the relay, and with the phone's tab open.
+- Phones saved on v10 continue on /v10/; the page offers it.
 
 ## Run it locally
 
