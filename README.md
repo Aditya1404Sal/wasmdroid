@@ -11,6 +11,19 @@ For the wasmdroid mascot, where it is modelled on the Android robot: The Android
 
 Android 15, 16 and 17 (LineageOS 22.2, 23.2 and 24) running entirely in a browser tab: https://wasmdroid.dev
 
+## New in v11
+
+<p align="center"><img src="docs/wasmdroid-v11.png" width="74%" alt="wasmdroid v11 is out: Debug and adb, crash logs, several phones, a LAN in the browser, named saves, fresh IDs, device presets and a status file, beside the winking mascot"></p>
+
+- **Debug beside the phone:** your app's crashes as they happen, a live log of one app, and the phone's screen,
+  language, time zone, location and network speed.
+- **adb and Android Studio** on the phone, through a relay you run on your own computer.
+- **Several phones,** one per tab. The phones of one browser share a local network.
+- **Saved phones with names:** a drawer beside the phone lists every phone saved in this browser, when it was saved and
+  its setup.
+- **Fresh IDs:** every new phone gets IDs of its own.
+- **Download status:** one click saves the phone's setup, your app's crashes and its recent log as one text file.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/page-dark.png">
@@ -60,13 +73,17 @@ WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdro
 
 ## What you can do
 
+### Start a phone
+
 - Choose Android 15, 16 or 17, then start it in a tab: the phone is ready to touch about 2.6 s after Start.
 - Each version keeps its own saved phone and its own data. Save and switch saves your phone, then opens another
   version; it gets that version's files while it saves. A shared phone or a phone file opens on its own version.
 - Use the phone on a stage with its controls beside it. The settings have two groups: Phone (CPUs 4 or 8, Screen
   1080p or 1440p, Theme Auto, Dark or Light) and Internet (wasmdroid's relay or a private relay). Android 15 and 16
   start from one saved phone, 1440p with 4 CPUs; Android 17 has saved phones for both screens and both CPU counts.
-- Browse the internet in the phone.
+
+### Apps and files
+
 - Sign in with a Google account (Google Play services through microG) and install apps with Aurora Store.
 - Install your own apps: drop or pick a `.apk`, or an app bundle (`.apks`, `.xapk`, `.apkm`). Games in `.xapk` files
   get their game data.
@@ -74,25 +91,41 @@ WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdro
   saves the phone's files to your computer: one file, or a folder's files as one `.zip`. On a wide window a portal
   beside the phone takes dropped files.
 - Open a root terminal into the phone: Terminal, beside the phone. On a phone or a narrow window it is a line console.
-- Save my phone in this browser and continue it later, or download the phone as one file and load it on another
-  computer.
-- Share your phone with someone on a call (Beta). Press Share and send them the link. You both see two check words:
-  read them to each other, then press Send. The phone goes from your browser straight to theirs, and they go on with
-  their own copy, logins included. They download no phone first.
+
+### Internet
+
+- Browse the internet in the phone.
 - Run a private relay: the phone's internet then goes through your own computer, with no speed cap. One command
   fetches a small program ([relay/](relay/README.md)), checks its SHA-256 and runs it on 127.0.0.1. No Python,
   nothing else to install. The page's relay guide has the command and a Use my relay button, which restarts Android
   with it.
+
+### Debug and adb
+
 - Debug beside the phone: your app's crashes as they happen, a live log of one app, and the phone's screen, language,
-  time zone, location and network speed (4G, 3G, slow or offline). Download status saves the phone's setup, your app's
-  crashes and its recent log as one text file; the page adds no IDs, keys or internet addresses to it.
+  time zone, location and network speed (4G, 3G, slow or offline). The time zone list has every zone, and the location
+  list a city in each, both with a search field; a location can also be typed as coordinates.
+- Download status saves the phone's setup, your app's crashes and its recent log as one text file; the page adds no
+  IDs, keys or internet addresses to it.
 - Use adb and Android Studio on the phone through your own relay: turn on Allow adb in Debug, run the relay, then
   `adb connect 127.0.0.1:15555` on that computer ([relay/](relay/README.md) has the details).
+
+### Saved, several and shared phones
+
+- Save my phone in this browser and continue it later, or download the phone as one file and load it on another
+  computer.
 - Run several phones: one per tab, also of the same Android version. Each has a name, saves on its own and shows in
   Saved phones, where you open, rename, download or delete it. The phones of one browser share a local network
   (10.0.2.15, 10.0.2.16, ...), for LAN games and nearby search.
 - Every new phone gets IDs of its own: its Android ID and the IDs its apps make are not the same for every visitor.
-- Read What's new, Report a problem, Delete download, Restart Android.
+- Share your phone with someone on a call (Beta). Press Share and send them the link. You both see two check words:
+  read them to each other, then press Send. The phone goes from your browser straight to theirs, and they go on with
+  their own copy, logins included. They download no phone first.
+
+### And
+
+- Read What's new (each release as a card), Report a problem, Delete download, Restart Android.
+- Older releases stay at their own address: https://wasmdroid.dev/v10/, /v9/ and /v7/.
 
 ## How it works
 
