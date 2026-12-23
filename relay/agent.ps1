@@ -99,7 +99,8 @@ a0c07aff1a347c35f9ebd729e6590c06a48d7c18f735d459808b37b73513e3fd  wasmdroid-rela
 		if ($LASTEXITCODE -eq 0) {
 			Write-Host 'Claude Code has a wasmdroid entry already: left as it is.'
 		} else {
-			& claude mcp add --scope user wasmdroid -- $Fixed @ArgList *> $null
+			# Quoted: a bare -- is PowerShell's own end of parameters, which a claude.ps1 (npm's) would never get.
+			& claude mcp add --scope user wasmdroid '--' $Fixed @ArgList *> $null
 			if ($LASTEXITCODE -eq 0) {
 				Write-Host "Added wasmdroid to Claude Code (user scope): claude mcp add --scope user wasmdroid -- $Cmd"
 			} else {

@@ -101,7 +101,7 @@ a0c07aff1a347c35f9ebd729e6590c06a48d7c18f735d459808b37b73513e3fd  wasmdroid-rela
 	try { Copy-Item -LiteralPath $Relay -Destination (Join-Path $Dir 'wasmdroid-relay.exe') -Force -ErrorAction Stop } catch { }
 	# WASMDROID_AGENT=open lets an AI agent on this computer open phones in new tabs.
 	$RelayArgs = "-port $Port -origin `"$Origin`""
-	if ($env:WASMDROID_AGENT -eq 'open') { $RelayArgs += ' -agent-open' }
+	if ($env:WASMDROID_AGENT -ceq 'open') { $RelayArgs += ' -agent-open' }
 	# The relay itself prints the link, the port-in-use answer, and "The relay stopped." on Ctrl+C.
 	try {
 		$proc = Start-Process -FilePath $Relay -ArgumentList $RelayArgs -NoNewWindow -PassThru -ErrorAction Stop

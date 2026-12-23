@@ -9,11 +9,13 @@
 //
 // UNKERNEL_DIR (default: the unkernel submodule) holds the page's words (web/src/wasmdroid-text.ts) and the AI link's
 // test fixtures (web/test), which relay/testdata copies byte for byte; without it those checks are skipped. RELAY_BIN_DIR, a build, adds the checks against its files and runs this computer's program.
+// pwsh, where there is one, runs the .ps1 scripts; RELAY_NEED_PWSH=1 (CI) makes a missing pwsh a failure.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -298,7 +300,7 @@ const envFor = (fake, home, stub, extra = {}) => ({ PATH: `${stub}:/usr/bin:/bin
 const runScript = (shell, script, env) => spawnSync(shell, [script], { env, encoding: "utf8", input: "" });
 
 test("the scripts pass -agent-open only for WASMDROID_AGENT=open", { skip: !SHELLS.length && "no sh" }, () => {
-	assert.match(PS1, /if \(\$env:WASMDROID_AGENT -eq 'open'\) \{ \$RelayArgs \+= ' -agent-open' \}/);
+	assert.match(PS1, /if \(\$env:WASMDROID_AGENT -ceq 'open'\) \{ \$RelayArgs \+= ' -agent-open' \}/);
 	assert.equal(goConst("sayAgent"), "Your AI agent may open phones in new tabs.");
 	const fake = fakeSetup(FAKE_PROGRAM);
 	for (const shell of SHELLS) {
@@ -406,4 +408,142 @@ test("agent.sh, agent.ps1, relay.sh and relay.ps1 carry the same SUMS", () => {
 
 test("agent-open.json is the unkernel tree's bytes", { skip: !existsSync(path.join(WEB_TEST, "agent-open.json")) && `no ${WEB_TEST}/agent-open.json yet (set UNKERNEL_DIR)` }, () => {
 	assert.ok(readFileSync(path.join(HERE, "testdata", "agent-open.json")).equals(readFileSync(path.join(WEB_TEST, "agent-open.json"))), "relay/testdata/agent-open.json differs from the page's");
+});
+
+// ---- the .ps1 scripts under pwsh (ubuntu's in CI; skipped where there is none, unless RELAY_NEED_PWSH=1) ----
+
+const PWSH = (() => {
+	const r = spawnSync("sh", ["-c", "command -v pwsh"], { encoding: "utf8" });
+	return r.status === 0 ? r.stdout.trim() : null;
+})();
+const NO_PWSH = !PWSH && process.env.RELAY_NEED_PWSH !== "1" && "no pwsh";
+const WIN_NAME = "wasmdroid-relay-windows-amd64.exe";
+
+/** A web server for a copy of the scripts' /relay/: serves the files of `dir` and writes down each path asked for. */
+async function stubSite(dir) {
+	const asked = [];
+	const srv = createHttpServer((req, res) => {
+		asked.push(req.url);
+		const f = path.join(dir, path.basename(req.url));
+		if (!req.url.startsWith("/relay/") || !existsSync(f)) {
+			res.writeHead(404);
+			return res.end();
+		}
+		res.writeHead(200, { "content-type": "application/octet-stream" });
+		res.end(readFileSync(f));
+	});
+	await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
+	return { from: `http://127.0.0.1:${srv.address().port}/relay`, asked, close: () => new Promise((ok) => srv.close(ok)) };
+}
+
+/** A copy of a .ps1 script that fetches from `from` and pins `program` for every system: the real one's $From stays. */
+function ps1Copy(file, from, program) {
+	const sum = createHash("sha256").update(program).digest("hex");
+	const lines = NAMES.map((n) => `${sum}  ${n}`).join("\n");
+	const text = read(file)
+		.replace(/^\t\$From = '[^']*'$/m, () => `\t$From = '${from}'`)
+		.replace(/^\t\$Sums = @'\n[^]*?\n'@$/m, () => `\t$Sums = @'\n${lines}\n'@`);
+	assert.ok(text.includes(`$From = '${from}'`) && text.includes(lines), `${file}'s copy`);
+	const dir = mkdtempSync(path.join(tmpdir(), "relay-ps1-"));
+	writeFileSync(path.join(dir, file), text);
+	return { script: path.join(dir, file), sum };
+}
+
+/** A folder for the PATH, with a claude.ps1 (as npm installs it on Windows) that writes down its arguments. */
+function psStubs({ claude, getStatus = 1 } = {}) {
+	const dir = mkdtempSync(path.join(tmpdir(), "relay-ps-"));
+	if (claude) {
+		const log = path.join(dir, "claude-args").replaceAll("'", "''");
+		writeFileSync(path.join(dir, "claude.ps1"), `Add-Content -LiteralPath '${log}' -Value ($args -join ' ')\nif ($args.Count -ge 2 -and $args[0] -eq 'mcp' -and $args[1] -eq 'get') { exit ${getStatus} }\nexit 0\n`);
+		chmodSync(path.join(dir, "claude.ps1"), 0o755);
+	}
+	return dir;
+}
+
+/** Runs a script with pwsh -NoProfile -File: a HOME of its own, the stub folder and the system's on the PATH. */
+function runPwsh(script, home, stub, extra = {}) {
+	assert.ok(PWSH, "pwsh is not on the PATH");
+	const env = {
+		PATH: `${stub}:/usr/bin:/bin`, HOME: home, PROCESSOR_ARCHITECTURE: "AMD64", FAKE_LOG: path.join(home, "log"),
+		POWERSHELL_TELEMETRY_OPTOUT: "1", POWERSHELL_UPDATECHECK: "Off", ...extra,
+	};
+	return new Promise((ok, no) => {
+		const p = spawn(PWSH, ["-NoProfile", "-NonInteractive", "-File", script], { env, stdio: ["ignore", "pipe", "pipe"] });
+		let out = "", err = "";
+		const timer = setTimeout(() => { p.kill("SIGKILL"); no(new Error(`pwsh ran 60 s: ${out} ${err}`)); }, 60000);
+		p.stdout.on("data", (d) => { out += d; });
+		p.stderr.on("data", (d) => { err += d; });
+		p.on("close", (code) => { clearTimeout(timer); ok({ out, err, code }); });
+	});
+}
+
+test("agent.ps1 under pwsh fetches and checks the program, keeps the fixed copy, and runs claude mcp add only when claude is on the PATH with no wasmdroid entry", { skip: NO_PWSH }, async () => {
+	const serve = mkdtempSync(path.join(tmpdir(), "relay-serve-"));
+	writeFileSync(path.join(serve, WIN_NAME), FAKE_PROGRAM);
+	const site = await stubSite(serve);
+	try {
+		const { script, sum } = ps1Copy("agent.ps1", site.from, FAKE_PROGRAM);
+		// claude on the PATH, no entry: it adds one, and says so; the program is never run.
+		let home = freshHome(), stub = psStubs({ claude: true, getStatus: 1 });
+		let r = await runPwsh(script, home, stub);
+		const dir = path.join(home, ".wasmdroid-relay"), fixed = path.join(dir, "wasmdroid-relay.exe");
+		assert.deepEqual(claudeArgs(stub), ["mcp get wasmdroid", `mcp add --scope user wasmdroid -- ${fixed} mcp`], r.out + r.err);
+		assert.match(r.out, /Added wasmdroid to Claude Code/);
+		assert.ok(r.out.includes(`the MCP server is this command (stdio): ${fixed} mcp\n`), r.out);
+		assert.deepEqual(site.asked, [`/relay/${WIN_NAME}`]);
+		assert.deepEqual(readdirSync(dir).sort(), [WIN_NAME, "wasmdroid-relay.exe"].sort());
+		assert.equal(sha256(fixed), sum);
+		assert.ok(!existsSync(path.join(home, "log")), "the program was not run");
+		// A second run fetches nothing.
+		await runPwsh(script, home, psStubs());
+		assert.equal(site.asked.length, 1);
+		// A site that is not wasmdroid.dev goes into the entry, after the --.
+		home = freshHome(); stub = psStubs({ claude: true, getStatus: 1 });
+		r = await runPwsh(script, home, stub, { WASMDROID_RELAY_ORIGIN: "http://127.0.0.1:8505" });
+		assert.deepEqual(claudeArgs(stub).slice(1), [`mcp add --scope user wasmdroid -- ${path.join(home, ".wasmdroid-relay", "wasmdroid-relay.exe")} mcp -origin http://127.0.0.1:8505`], r.out + r.err);
+		// An entry that is there already is left alone.
+		home = freshHome(); stub = psStubs({ claude: true, getStatus: 0 });
+		r = await runPwsh(script, home, stub);
+		assert.deepEqual(claudeArgs(stub), ["mcp get wasmdroid"]);
+		assert.match(r.out, /has a wasmdroid entry already: left as it is/);
+		// claude is not on the PATH: nothing is added.
+		home = freshHome(); stub = psStubs();
+		r = await runPwsh(script, home, stub);
+		assert.deepEqual(claudeArgs(stub), []);
+		assert.doesNotMatch(r.out, /Added wasmdroid/);
+		assert.match(r.out, /Its command is .*wasmdroid-relay\.exe and its argument is mcp\./);
+	} finally {
+		await site.close();
+	}
+});
+
+test("relay.ps1 under pwsh fetches and checks the program, copies the fixed name, and passes -agent-open only for WASMDROID_AGENT=open", { skip: NO_PWSH }, async () => {
+	const serve = mkdtempSync(path.join(tmpdir(), "relay-serve-"));
+	writeFileSync(path.join(serve, WIN_NAME), FAKE_PROGRAM);
+	const site = await stubSite(serve);
+	try {
+		const { script, sum } = ps1Copy("relay.ps1", site.from, FAKE_PROGRAM);
+		const home = freshHome(), dir = path.join(home, ".wasmdroid-relay");
+		const first = await runPwsh(script, home, psStubs(), { WASMDROID_RELAY_PORT: "6123" });
+		assert.deepEqual(site.asked, [`/relay/${WIN_NAME}`], first.out + first.err);
+		assert.equal(sha256(path.join(dir, WIN_NAME)), sum);
+		assert.equal(sha256(path.join(dir, "wasmdroid-relay.exe")), sum);
+		// The download is no program on Linux until it may run; then each run starts it with its arguments.
+		chmodSync(path.join(dir, WIN_NAME), 0o755);
+		for (const agent of [undefined, "", "close", "OPEN", "open"]) {
+			rmSync(path.join(home, "log"), { force: true });
+			const r = await runPwsh(script, home, psStubs(), { WASMDROID_RELAY_PORT: "6123", ...(agent === undefined ? {} : { WASMDROID_AGENT: agent }) });
+			assert.equal(readFileSync(path.join(home, "log"), "utf8"), `-port 6123 -origin https://wasmdroid.dev${agent === "open" ? " -agent-open" : ""}\n`, `WASMDROID_AGENT=${agent}: ${r.out} ${r.err}`);
+		}
+		assert.equal(site.asked.length, 1, "fetched once");
+		// A download whose SHA-256 differs is deleted and never run.
+		writeFileSync(path.join(serve, WIN_NAME), `${FAKE_PROGRAM}# changed\n`);
+		const other = freshHome();
+		const r = await runPwsh(script, other, psStubs());
+		assert.match(r.out, /is not the program this script names \(its SHA-256 differs\), so it was deleted without running/);
+		assert.deepEqual(readdirSync(path.join(other, ".wasmdroid-relay")), []);
+		assert.ok(!existsSync(path.join(other, "log")));
+	} finally {
+		await site.close();
+	}
 });
