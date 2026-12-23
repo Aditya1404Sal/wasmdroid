@@ -39,7 +39,8 @@ irm https://wasmdroid.dev/relay.ps1 | iex             # Windows (PowerShell 5.1 
   folder at its start and removes it at its end; the agent's program (`wasmdroid-relay mcp`, set up by agent.sh or
   agent.ps1) needs it for `/agent/open` (no Origin header, Host 127.0.0.1, `Authorization: Bearer`). Each tab it opens
   checks in on `/agent/` (protocol `wasmdroid-agent.1`, from the page's origin only) with a single-use id that lives
-  two minutes. The relay writes nothing else to disk.
+  two minutes. If the relay runs on another port than 6001, set `WASMDROID_RELAY_PORT` to it when you run agent.sh or
+  agent.ps1, so that the agent's entry reaches it. The relay writes nothing else to disk.
 - `build.sh`: the build of the six programs the scripts fetch, and their `SHA256SUMS`.
 - `scripts.test.mjs`: the scripts' checks (Node, no dependencies); `go test ./...`: the program's.
 

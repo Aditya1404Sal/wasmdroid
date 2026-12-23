@@ -11,8 +11,10 @@
 #   curl -fsSL https://wasmdroid.dev/agent.sh | sh
 #
 # WASMDROID_RELAY_DIR: its folder (default ~/.wasmdroid-relay). WASMDROID_RELAY_ORIGIN: the site of the links
-# (default https://wasmdroid.dev).
+# (default https://wasmdroid.dev). WASMDROID_RELAY_PORT: the port of the relay your AI agent reaches (default 6001); the
+# entry names it when it is another one.
 
+PORT=${WASMDROID_RELAY_PORT:-6001}
 ORIGIN=${WASMDROID_RELAY_ORIGIN:-https://wasmdroid.dev}
 FROM=https://wasmdroid.dev/relay
 
@@ -49,16 +51,12 @@ sha256() {
 	printf '%s\n' "${1%% *}"
 }
 
-# Claude Code's entry: the program with mcp, and -origin for a site other than wasmdroid.dev.
-add_claude() {
-	if [ "$ORIGIN" = https://wasmdroid.dev ]; then
-		claude mcp add --scope user wasmdroid -- "$1" mcp
-	else
-		claude mcp add --scope user wasmdroid -- "$1" mcp -origin "$ORIGIN"
-	fi
-}
-
 main() {
+	case $PORT in
+	'' | 0* | *[!0-9]* | ??????*) fail "WASMDROID_RELAY_PORT=$PORT: give a port number from 1 to 65535." ;;
+	esac
+	[ "$PORT" -le 65535 ] || fail "WASMDROID_RELAY_PORT=$PORT: give a port number from 1 to 65535."
+
 	os=$(uname -s)
 	arch=$(uname -m)
 	case $os/$arch in
@@ -95,15 +93,20 @@ main() {
 	ln -sfn "$name" "$fixed" || fail "Could not link $fixed to the program."
 	say "The program is $fixed (checked: its SHA-256 is the one this script names)."
 
-	# The command that starts the MCP server; a site other than wasmdroid.dev (a test site) says so.
-	cmd="$fixed mcp"
+	# The program's arguments: mcp, -origin for a site other than wasmdroid.dev (a test site), -relay-port for a relay on
+	# another port than 6001. Claude Code starts the program without this shell's variables, so they must be in the entry.
+	set -- "$fixed" mcp
 	if [ "$ORIGIN" != https://wasmdroid.dev ]; then
-		cmd="$cmd -origin $ORIGIN"
+		set -- "$@" -origin "$ORIGIN"
 	fi
+	if [ "$PORT" != 6001 ]; then
+		set -- "$@" -relay-port "$PORT"
+	fi
+	cmd="$*"
 	if command -v claude >/dev/null 2>&1; then
 		if claude mcp get wasmdroid >/dev/null 2>&1; then
-			say "Claude Code has a wasmdroid entry already: left as it is."
-		elif add_claude "$fixed" >/dev/null 2>&1; then
+			say "Claude Code has a wasmdroid entry already: left as it is. It may name another relay port than $PORT; to replace it, run: claude mcp remove --scope user wasmdroid, then run this script again."
+		elif claude mcp add --scope user wasmdroid -- "$@" >/dev/null 2>&1; then
 			say "Added wasmdroid to Claude Code (user scope): claude mcp add --scope user wasmdroid -- $cmd"
 		else
 			say "Claude Code did not take the entry; add it yourself with the command below."

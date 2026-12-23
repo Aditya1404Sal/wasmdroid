@@ -378,6 +378,41 @@ test("agent.sh fetches and checks the program, keeps the fixed name, and runs cl
 	}
 });
 
+test("agent.sh puts the relay's port into the entry and the printed command, and refuses a bad one", { skip: !SHELLS.length && "no sh" }, () => {
+	const fake = fakeSetup(FAKE_PROGRAM);
+	const agentSh = path.join(fake.scripts, "agent.sh");
+	for (const shell of SHELLS) {
+		let home = freshHome(), stub = stubs({ claude: true, getStatus: 1 });
+		const fixed = path.join(home, ".wasmdroid-relay", "wasmdroid-relay");
+		let r = runScript(shell, agentSh, envFor(fake, home, stub, { WASMDROID_RELAY_PORT: "6002" }));
+		assert.equal(r.status, 0, r.stderr);
+		assert.deepEqual(claudeArgs(stub).slice(1), [`mcp add --scope user wasmdroid -- ${fixed} mcp -relay-port 6002`]);
+		assert.ok(r.stdout.includes(`the MCP server is this command (stdio): ${fixed} mcp -relay-port 6002\n`), r.stdout);
+		// With a site as well: -origin comes first.
+		home = freshHome(); stub = stubs({ claude: true, getStatus: 1 });
+		runScript(shell, agentSh, envFor(fake, home, stub, { WASMDROID_RELAY_PORT: "6002", WASMDROID_RELAY_ORIGIN: "http://127.0.0.1:8505" }));
+		assert.deepEqual(claudeArgs(stub).slice(1), [`mcp add --scope user wasmdroid -- ${path.join(home, ".wasmdroid-relay", "wasmdroid-relay")} mcp -origin http://127.0.0.1:8505 -relay-port 6002`]);
+		// 6001 is the program's default: no -relay-port.
+		home = freshHome(); stub = stubs({ claude: true, getStatus: 1 });
+		r = runScript(shell, agentSh, envFor(fake, home, stub, { WASMDROID_RELAY_PORT: "6001" }));
+		assert.deepEqual(claudeArgs(stub).slice(1), [`mcp add --scope user wasmdroid -- ${path.join(home, ".wasmdroid-relay", "wasmdroid-relay")} mcp`]);
+		assert.doesNotMatch(r.stdout, /-relay-port/);
+		// An entry that is there already: the line says it may name another port, and how to replace it.
+		home = freshHome(); stub = stubs({ claude: true, getStatus: 0 });
+		r = runScript(shell, agentSh, envFor(fake, home, stub, { WASMDROID_RELAY_PORT: "6002" }));
+		assert.match(r.stdout, /left as it is.*another relay port.*claude mcp remove --scope user wasmdroid/);
+		// A bad port is refused as relay.sh refuses it, before anything is fetched.
+		for (const port of ["0", "65536", "60a", "-1", "0600"]) {
+			home = freshHome(); stub = stubs({ claude: true, getStatus: 1 });
+			r = runScript(shell, agentSh, envFor(fake, home, stub, { WASMDROID_RELAY_PORT: port }));
+			assert.equal(r.status, 1, port);
+			assert.equal(r.stderr, `WASMDROID_RELAY_PORT=${port}: give a port number from 1 to 65535.\n`);
+			assert.deepEqual(claudeArgs(stub), []);
+			assert.equal(fetched(stub).length, 0);
+		}
+	}
+});
+
 test("agent.sh prints the command for other clients and starts no relay", { skip: !SHELLS.length && "no sh" }, () => {
 	const fake = fakeSetup(FAKE_PROGRAM);
 	const home = freshHome();
@@ -512,6 +547,34 @@ test("agent.ps1 under pwsh fetches and checks the program, keeps the fixed copy,
 		assert.deepEqual(claudeArgs(stub), []);
 		assert.doesNotMatch(r.out, /Added wasmdroid/);
 		assert.match(r.out, /Its command is .*wasmdroid-relay\.exe and its argument is mcp\./);
+	} finally {
+		await site.close();
+	}
+});
+
+test("agent.ps1 under pwsh puts the relay's port into the entry and the printed command, and refuses a bad one", { skip: NO_PWSH }, async () => {
+	const serve = mkdtempSync(path.join(tmpdir(), "relay-serve-"));
+	writeFileSync(path.join(serve, WIN_NAME), FAKE_PROGRAM);
+	const site = await stubSite(serve);
+	try {
+		const { script } = ps1Copy("agent.ps1", site.from, FAKE_PROGRAM);
+		let home = freshHome(), stub = psStubs({ claude: true, getStatus: 1 });
+		let r = await runPwsh(script, home, stub, { WASMDROID_RELAY_PORT: "6002" });
+		const fixed = path.join(home, ".wasmdroid-relay", "wasmdroid-relay.exe");
+		assert.deepEqual(claudeArgs(stub).slice(1), [`mcp add --scope user wasmdroid -- ${fixed} mcp -relay-port 6002`], r.out + r.err);
+		assert.ok(r.out.includes(`the MCP server is this command (stdio): ${fixed} mcp -relay-port 6002\n`), r.out);
+		home = freshHome(); stub = psStubs({ claude: true, getStatus: 1 });
+		r = await runPwsh(script, home, stub, { WASMDROID_RELAY_PORT: "6001" });
+		assert.deepEqual(claudeArgs(stub).slice(1), [`mcp add --scope user wasmdroid -- ${path.join(home, ".wasmdroid-relay", "wasmdroid-relay.exe")} mcp`], r.out + r.err);
+		home = freshHome(); stub = psStubs({ claude: true, getStatus: 0 });
+		r = await runPwsh(script, home, stub, { WASMDROID_RELAY_PORT: "6002" });
+		assert.match(r.out, /left as it is.*another relay port.*claude mcp remove --scope user wasmdroid/);
+		for (const port of ["0", "65536", "60a", "-1", "0600"]) {
+			home = freshHome(); stub = psStubs({ claude: true, getStatus: 1 });
+			r = await runPwsh(script, home, stub, { WASMDROID_RELAY_PORT: port });
+			assert.ok(r.out.includes(`WASMDROID_RELAY_PORT=${port}: give a port number from 1 to 65535.`), r.out + r.err);
+			assert.deepEqual(claudeArgs(stub), []);
+		}
 	} finally {
 		await site.close();
 	}
