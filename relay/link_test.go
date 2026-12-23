@@ -78,6 +78,7 @@ type testPage struct {
 	vouched    string // accept by itself only the agent with this fingerprint ("" accepts any)
 	onClose    func(p *testPage, save bool)
 	phoneV     int64 // the phone's v; 0 is 1
+	starting   bool  // the phone's machine does not run yet: its state after phone is starting
 	// answer is a call's result: data (a JSON object), a picture, or an error; nil gives {"tool": <tool>}.
 	answer func(c callMsg) (string, []byte, *wireErr)
 	// applyDelay holds the agent's answer this long before it is applied (a starved page).
@@ -460,6 +461,23 @@ func (p *testPage) drop() {
 	p.makeOffer()
 }
 
+// ran is the phone's machine running: state ready.
+func (p *testPage) ran() {
+	p.mu.Lock()
+	p.starting = false
+	p.mu.Unlock()
+	p.ctlSend(stateMsg{T: "state", State: "ready"})
+}
+
+// endLink ends the link with bye why on ctl and in the room, and the link stays off (no new room).
+func (p *testPage) endLink(why string) {
+	p.mu.Lock()
+	p.closing = true
+	p.mu.Unlock()
+	p.ctlSend(byeMsg{"bye", why})
+	p.say(map[string]any{"t": "bye", "why": why})
+}
+
 // stopLink is the person's Stop: bye stop on ctl and in the room, and the link stays off (no new room).
 func (p *testPage) stopLink() {
 	p.mu.Lock()
@@ -510,6 +528,14 @@ func (p *testPage) onCtl(pc *webrtc.PeerConnection, msg webrtc.DataChannelMessag
 			name = "shopping"
 		}
 		p.ctlSend(phoneMsg{"phone", v, name, "17", false, screenSize{1080, 1920, 480}, p.opened})
+		// As the page, its state right after the phone.
+		p.mu.Lock()
+		st := "ready"
+		if p.starting {
+			st = "starting"
+		}
+		p.mu.Unlock()
+		p.ctlSend(stateMsg{T: "state", State: st})
 		p.event("phone")
 	case callMsg:
 		p.mu.Lock()

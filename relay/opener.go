@@ -321,21 +321,34 @@ func (o *Opened) run(p *pendingOpen, req openReq) {
 	if r = o.open(ctx, p, req); r == nil {
 		return
 	}
-	for {
-		_, ph, err := r.await(ctx, time.Hour, nil)
-		if err != nil {
-			p.fail(err)
-			return
-		}
-		if ph != nil {
-			o.mu.Lock()
-			o.held = append(o.held, r)
-			o.mu.Unlock()
-			o.remove(p)
-			p.update(func() { p.ph = ph })
-			return
-		}
+	ph, err := r.running(ctx)
+	if err != nil {
+		p.mu.Lock()
+		name := p.name
+		p.mu.Unlock()
+		p.fail(notRun(r, name, err))
+		return
 	}
+	o.mu.Lock()
+	o.held = append(o.held, r)
+	o.mu.Unlock()
+	o.remove(p)
+	p.update(func() { p.ph = ph })
+}
+
+// notRun is open_phone's answer when its phone's link ended before the phone ran: a failed continue (the page's bye
+// ended), or the tab's end in open_phone's words.
+func notRun(r *linkReq, name string, err *AgentErr) *AgentErr {
+	r.mu.Lock()
+	why := r.byeWhy
+	r.mu.Unlock()
+	switch {
+	case why == "ended":
+		return agentErr("open_failed", "the phone %s could not continue from its save in the tab: open a new phone with another name, or ask your user to look at the tab", name)
+	case err.Code == "link_ended" || err.Code == "link_lost":
+		return agentErr(err.Code, "the phone's tab ended its link before the phone ran: call open_phone again, or ask your user to look at the tab")
+	}
+	return err
 }
 
 // open asks the relay and joins the room once the tab claimed the phone; nil with p failed otherwise.

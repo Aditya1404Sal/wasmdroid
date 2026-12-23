@@ -239,6 +239,7 @@ type linkReq struct {
 	shown   bool // the words went out in an answer
 	facts   phoneMsg
 	row     string // the page's state for list_phones
+	byeWhy  string // the page's bye, "" before it
 	phone   *linkedPhone
 	err     *AgentErr
 	endedAt time.Time
@@ -385,6 +386,26 @@ func (r *linkReq) await(ctx context.Context, wait time.Duration, progress func(s
 			return nil, nil, agentErr("timeout", "the phone's tab did not answer in its room yet: call connect_phone again with the same link")
 		case <-ctx.Done():
 			return nil, nil, ended(ctx, "connect_phone was cancelled")
+		}
+	}
+}
+
+// running waits until an opened phone runs: its page's phone, then a state other than starting; or the request's end.
+func (r *linkReq) running(ctx context.Context) (Phone, *AgentErr) {
+	for {
+		r.mu.Lock()
+		ph, row, err, changed := r.phone, r.row, r.err, r.changed
+		r.mu.Unlock()
+		switch {
+		case err != nil:
+			return nil, err
+		case ph != nil && row != "" && row != "starting":
+			return ph, nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return nil, ended(ctx, "open_phone was cancelled")
 		}
 	}
 }
@@ -616,6 +637,9 @@ func (r *linkReq) noPath() {
 
 // pageBye: the page ended the link (its bye on ctl or in the room).
 func (r *linkReq) pageBye(why string) {
+	r.mu.Lock()
+	r.byeWhy = why
+	r.mu.Unlock()
 	switch why {
 	case "lost":
 		r.finish(agentErr("link_lost", "the phone's link dropped and the phone let this program go: call connect_phone again with the link"))
@@ -822,6 +846,7 @@ func (r *linkReq) chMsg(g int, label string, m webrtc.DataChannelMessage) {
 	case stateMsg:
 		r.mu.Lock()
 		r.row = msg.State
+		r.notify()
 		r.mu.Unlock()
 	case resultMsg:
 		r.result(msg)
@@ -865,6 +890,9 @@ func (r *linkReq) phoneIn(m phoneMsg) {
 	r.facts = m
 	if r.phone == nil {
 		r.phone = &linkedPhone{r: r}
+	}
+	// A person's phone runs; an opened phone runs once its page's state says so (it may still be starting).
+	if r.row == "" && r.closeOK == nil {
 		r.row = "ready"
 	}
 	r.st = "ready"

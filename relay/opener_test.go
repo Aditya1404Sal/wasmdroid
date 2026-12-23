@@ -34,6 +34,7 @@ type chain struct {
 	refuse  string        // the tab refuses with this reason
 	claim   time.Duration // before its claimed
 	room    time.Duration // after claimed, before it opens the room
+	start   bool          // the phone's machine does not run when its link is up
 	name    string        // the name it claims when the program gave none
 	skip    bool          // no tab checks in
 	pages   []*testPage
@@ -74,7 +75,7 @@ func (ch *chain) tab(raw string) {
 	t := ch.t
 	secret, id := fragment(t, raw)
 	ch.mu.Lock()
-	refuse, claim, room, name := ch.refuse, ch.claim, ch.room, ch.name
+	refuse, claim, room, name, start := ch.refuse, ch.claim, ch.room, ch.name, ch.start
 	ch.mu.Unlock()
 	c, _, err := websocket.Dial(context.Background(), ch.rig.wsURL("/agent/"), &websocket.DialOptions{
 		Subprotocols: []string{agentProtocol}, HTTPHeader: http.Header{"Origin": {testSite}}})
@@ -105,7 +106,7 @@ func (ch *chain) tab(raw string) {
 	time.Sleep(room)
 	fp, _ := m["fp"].(string)
 	pg := newTestPageWith(t, ch.rm, secret, nil, func(p *testPage) {
-		p.autoAccept, p.vouched, p.name, p.opened, p.onClose = true, fp, name, true, ch.onClose
+		p.autoAccept, p.vouched, p.name, p.opened, p.onClose, p.starting = true, fp, name, true, ch.onClose, start
 	})
 	ch.mu.Lock()
 	ch.pages = append(ch.pages, pg)
@@ -297,6 +298,58 @@ func TestOpenPhoneStartingThenReady(t *testing.T) {
 	ready(t, data, ph, err)
 	if n := len(ch.rig.runs()); n != 1 {
 		t.Errorf("%d tabs", n)
+	}
+}
+
+// The tab's link is up before its machine runs (state starting): open_phone answers starting until the page's state
+// says it runs, then ready.
+func TestOpenPhoneReadyOnlyWhenItRuns(t *testing.T) {
+	ch := newChain(t, true)
+	ch.set(func() { ch.start = true })
+	ch.op.times.wait = 500 * time.Millisecond
+	data, ph, err := ch.open(map[string]any{"name": "shopping"})
+	if ph != nil || err != nil || !strings.Contains(string(data), `"state":"starting"`) {
+		t.Fatalf("first %s %v %v", data, ph, err)
+	}
+	pg := ch.page(0)
+	pg.await("phone")
+	time.Sleep(300 * time.Millisecond)
+	data, ph, err = ch.open(map[string]any{"name": "shopping"})
+	if ph != nil || err != nil || !strings.Contains(string(data), `"state":"starting"`) {
+		t.Fatalf("with its link up %s %v %v", data, ph, err)
+	}
+	pg.ran()
+	ch.op.times.wait = 5 * time.Second
+	data, ph, err = ch.open(map[string]any{"name": "shopping"})
+	ready(t, data, ph, err)
+	if r := ph.Row(); r.State != "ready" {
+		t.Errorf("row %+v", r)
+	}
+}
+
+// A phone that could not continue from its save: the page ends the link with bye ended before it ran, and open_phone
+// answers open_failed with what to do. Another end before it ran gets open_phone's text, not a link's.
+func TestOpenPhoneEndedBeforeItRan(t *testing.T) {
+	for _, c := range []struct{ why, code, text string }{
+		{"ended", "open_failed", "the phone shopping could not continue from its save in the tab: open a new phone with another name, or ask your user to look at the tab"},
+		{"tab", "link_ended", "the phone's tab ended its link before the phone ran: call open_phone again, or ask your user to look at the tab"},
+	} {
+		t.Run(c.why, func(t *testing.T) {
+			ch := newChain(t, true)
+			ch.set(func() { ch.start = true })
+			ch.op.times.wait = 500 * time.Millisecond
+			if _, ph, err := ch.open(map[string]any{"name": "shopping"}); ph != nil || err != nil {
+				t.Fatalf("first %v %v", ph, err)
+			}
+			pg := ch.page(0)
+			pg.await("phone")
+			pg.endLink(c.why)
+			ch.op.times.wait = 5 * time.Second
+			_, ph, err := ch.open(map[string]any{"name": "shopping"})
+			if ph != nil || code(err) != c.code || err.Text != c.text {
+				t.Fatalf("%v %+v", ph, err)
+			}
+		})
 	}
 }
 
