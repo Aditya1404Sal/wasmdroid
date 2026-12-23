@@ -380,7 +380,13 @@ func (p *testPage) apply() {
 	}
 	if held != nil && pc != nil && !p.noApply {
 		if err := pc.SetRemoteDescription(*held); err != nil {
-			p.t.Errorf("the answer: %v", err)
+			// A bye, a new offer or the test's end may close this peer first: only the current peer's error counts.
+			p.mu.Lock()
+			current := p.pc == pc && !p.closing
+			p.mu.Unlock()
+			if current {
+				p.t.Errorf("the answer: %v", err)
+			}
 		}
 	}
 	for _, c := range local {
