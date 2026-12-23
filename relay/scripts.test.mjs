@@ -13,7 +13,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -21,7 +21,7 @@ import path from "node:path";
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const REPO = path.dirname(HERE);
 const read = (f) => readFileSync(path.join(HERE, f), "utf8");
-const SH = read("relay.sh"), PS1 = read("relay.ps1"), MAIN = read("main.go");
+const SH = read("relay.sh"), PS1 = read("relay.ps1"), MAIN = read("main.go"), AGENT_SH = read("agent.sh"), AGENT_PS1 = read("agent.ps1");
 const TEXT = path.resolve(REPO, process.env.UNKERNEL_DIR || "unkernel", "web/src/wasmdroid-text.ts");
 const PAGE = existsSync(TEXT) ? readFileSync(TEXT, "utf8") : null;
 const WEB_TEST = path.resolve(REPO, process.env.UNKERNEL_DIR || "unkernel", "web/test");
@@ -111,8 +111,8 @@ test("each script fetches its system's programs from the site's /relay/, over HT
 	assert.match(SH, /curl -fsSL --proto '=https' -o "\$relay\.part" "\$FROM\/\$name"/);
 	assert.match(PS1, /Invoke-WebRequest -Uri "\$From\/\$Name" -OutFile \$Part /);
 	// The program runs from its folder only after its SHA-256 matched (checked, or fetched and checked).
-	assert.match(SH, /\n\tif \[ "\$\(sha256 "\$relay"\)" != "\$sum" \]; then\n[^]*?\n\tfi\n[^]*?\n\texec "\$relay" -port "\$PORT" -origin "\$ORIGIN" <\/dev\/null\n\}\n\nmain "\$@"\n$/);
-	assert.match(PS1, /\n\tif \(\(Get-Sha256 \$Relay\) -ne \$Sum\) \{\n[^]*?\n\t\}\n\n[^]*?Start-Process -FilePath \$Relay -ArgumentList "-port \$Port -origin `"\$Origin`""/);
+	assert.match(SH, /\n\tif \[ "\$\(sha256 "\$relay"\)" != "\$sum" \]; then\n[^]*?\n\tfi\n[^]*?\n\texec "\$relay" -port "\$PORT" -origin "\$ORIGIN" \$\{open:\+"\$open"\} <\/dev\/null\n\}\n\nmain "\$@"\n$/);
+	assert.match(PS1, /\n\tif \(\(Get-Sha256 \$Relay\) -ne \$Sum\) \{\n[^]*?\n\t\}\n\n[^]*?Start-Process -FilePath \$Relay -ArgumentList \$RelayArgs /);
 	assert.match(PS1, /Get-FileHash -LiteralPath \$File -Algorithm SHA256/);
 	assert.match(SH, /shasum -a 256 <"\$1"/);
 	assert.match(SH, /sha256sum <"\$1"/);
@@ -253,4 +253,157 @@ test("the program answers a taken port with the command for another one, exit st
 	} finally {
 		ln.close();
 	}
+});
+
+// ---- the AI agent's side: -agent-open, the fixed name and agent.sh ----
+
+/** A script's pinned lines (relay.sh's and agent.sh's SUMS='...', the .ps1 scripts' here-string). */
+const sumsOf = (text) => (text.includes("SUMS='") ? one(text, /^SUMS='\n([^']*?)\n'$/m, "SUMS") : one(text.replace(/\r\n/g, "\n"), /^\t\$Sums = @'\n([^]*?)\n'@$/m, "$Sums"));
+
+/**
+ * A copy of the shell scripts whose pins name a made-up program, a folder that serves that program, and this
+ * computer's name in the pins: nothing of the real relay is fetched or run.
+ */
+function fakeSetup(program) {
+	const root = mkdtempSync(path.join(tmpdir(), "relay-fake-"));
+	const serve = path.join(root, "serve"), scripts = path.join(root, "scripts");
+	for (const d of [serve, scripts]) mkdirSync(d);
+	const sum = createHash("sha256").update(program).digest("hex");
+	const lines = NAMES.map((n) => `${sum}  ${n}`).join("\n");
+	for (const n of NAMES) writeFileSync(path.join(serve, n), program);
+	for (const f of ["relay.sh", "agent.sh"]) {
+		writeFileSync(path.join(scripts, f), read(f).replace(/^SUMS='\n[^']*?\n'$/m, `SUMS='\n${lines}\n'`));
+	}
+	const os = { darwin: "darwin", linux: "linux" }[process.platform], arch = { arm64: "arm64", x64: "amd64" }[process.arch];
+	return { root, serve, scripts, name: `wasmdroid-relay-${os}-${arch}` };
+}
+
+/** A program that writes down its arguments in $FAKE_LOG. */
+const FAKE_PROGRAM = '#!/bin/sh\necho "ARGS: $*"\necho "$*" >>"$FAKE_LOG"\n';
+
+/** A folder of stand-ins: the curl that serves STUB_FROM and, with `claude`, a claude that writes down its arguments. */
+function stubs({ claude, getStatus = 1 } = {}) {
+	const dir = stubCurl("good");
+	if (claude) {
+		writeFileSync(path.join(dir, "claude"), `#!/bin/sh\necho "$*" >>"${dir}/claude-args"\nif [ "$1 $2" = "mcp get" ]; then exit ${getStatus}; fi\nexit 0\n`);
+		chmodSync(path.join(dir, "claude"), 0o755);
+	}
+	return dir;
+}
+
+const claudeArgs = (dir) => (existsSync(path.join(dir, "claude-args")) ? readFileSync(path.join(dir, "claude-args"), "utf8").trim().split("\n") : []);
+const freshHome = () => mkdtempSync(path.join(tmpdir(), "relay-home-"));
+/** Every run has a HOME of its own and a PATH of the stub folder and the system's folders only: never the person's. */
+const envFor = (fake, home, stub, extra = {}) => ({ PATH: `${stub}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: home, STUB_FROM: fake.serve, FAKE_LOG: path.join(home, "log"), ...extra });
+const runScript = (shell, script, env) => spawnSync(shell, [script], { env, encoding: "utf8", input: "" });
+
+test("the scripts pass -agent-open only for WASMDROID_AGENT=open", { skip: !SHELLS.length && "no sh" }, () => {
+	assert.match(PS1, /if \(\$env:WASMDROID_AGENT -eq 'open'\) \{ \$RelayArgs \+= ' -agent-open' \}/);
+	assert.equal(goConst("sayAgent"), "Your AI agent may open phones in new tabs.");
+	const fake = fakeSetup(FAKE_PROGRAM);
+	for (const shell of SHELLS) {
+		for (const agent of [undefined, "", "close", "OPEN", "open"]) {
+			const home = freshHome();
+			const env = envFor(fake, home, stubs(), { WASMDROID_RELAY_PORT: "6123", ...(agent === undefined ? {} : { WASMDROID_AGENT: agent }) });
+			const r = runScript(shell, path.join(fake.scripts, "relay.sh"), env);
+			assert.equal(r.status, 0, `${shell} ${agent}: ${r.stderr}`);
+			assert.equal(readFileSync(path.join(home, "log"), "utf8"), `-port 6123 -origin https://wasmdroid.dev${agent === "open" ? " -agent-open" : ""}\n`, `${shell} WASMDROID_AGENT=${agent}`);
+		}
+	}
+});
+
+test("relay.sh links ~/.wasmdroid-relay/wasmdroid-relay to this computer's program, and a second run moves the link", { skip: !SHELLS.length && "no sh" }, () => {
+	const fake = fakeSetup(FAKE_PROGRAM);
+	for (const shell of SHELLS) {
+		const home = freshHome(), dir = path.join(home, ".wasmdroid-relay");
+		const env = envFor(fake, home, stubs());
+		let r = runScript(shell, path.join(fake.scripts, "relay.sh"), env);
+		assert.equal(r.status, 0, r.stderr);
+		assert.equal(readlinkSync(path.join(dir, "wasmdroid-relay")), fake.name);
+		assert.deepEqual(readdirSync(dir).sort(), [fake.name, "wasmdroid-relay"].sort());
+		// A link to another program moves to this one.
+		rmSync(path.join(dir, "wasmdroid-relay"));
+		symlinkSync("wasmdroid-relay-elsewhere", path.join(dir, "wasmdroid-relay"));
+		r = runScript(shell, path.join(fake.scripts, "relay.sh"), env);
+		assert.equal(r.status, 0, r.stderr);
+		assert.equal(readlinkSync(path.join(dir, "wasmdroid-relay")), fake.name);
+		assert.equal(spawnSync(path.join(dir, "wasmdroid-relay"), ["-x"], { env, encoding: "utf8" }).stdout, "ARGS: -x\n", "the fixed name runs the program");
+	}
+});
+
+test("relay.ps1 copies wasmdroid-relay.exe, and a copy that is in use is no error", () => {
+	assert.match(PS1, /try \{ Copy-Item -LiteralPath \$Relay -Destination \(Join-Path \$Dir 'wasmdroid-relay\.exe'\) -Force -ErrorAction Stop \} catch \{ \}/);
+	assert.match(AGENT_PS1, /try \{ Copy-Item -LiteralPath \$Relay -Destination \$Fixed -Force -ErrorAction Stop \} catch \{ \}/);
+	assert.match(AGENT_PS1, /\$Fixed = Join-Path \$Dir 'wasmdroid-relay\.exe'/);
+	// A copy that is in use and differs is said, not used.
+	assert.match(AGENT_PS1, /if \(\(Get-Sha256 \$Fixed\) -ne \$Sum\) \{/);
+});
+
+test("agent.sh fetches and checks the program, keeps the fixed name, and runs claude mcp add only when claude is on the PATH with no wasmdroid entry", { skip: !SHELLS.length && "no sh" }, () => {
+	const fake = fakeSetup(FAKE_PROGRAM);
+	const agentSh = path.join(fake.scripts, "agent.sh");
+	for (const shell of SHELLS) {
+		// claude on the PATH, no entry: it adds one, and says so.
+		let home = freshHome(), stub = stubs({ claude: true, getStatus: 1 });
+		let r = runScript(shell, agentSh, envFor(fake, home, stub));
+		const fixed = path.join(home, ".wasmdroid-relay", "wasmdroid-relay");
+		assert.equal(r.status, 0, r.stderr);
+		assert.deepEqual(claudeArgs(stub), ["mcp get wasmdroid", `mcp add --scope user wasmdroid -- ${fixed} mcp`]);
+		assert.match(r.stdout, /Added wasmdroid to Claude Code/);
+		assert.equal(readlinkSync(fixed), fake.name);
+		assert.equal(fetched(stub).length, 1);
+		assert.ok(!existsSync(path.join(home, "log")), "the program was not run");
+		assert.deepEqual(readdirSync(path.join(home, ".wasmdroid-relay")).sort(), [fake.name, "wasmdroid-relay"].sort());
+		// A second run fetches nothing.
+		const again = stubs();
+		runScript(shell, agentSh, envFor(fake, home, again));
+		assert.equal(fetched(again).length, 0);
+		// A site that is not wasmdroid.dev (the test site's copy) goes into the entry.
+		home = freshHome(); stub = stubs({ claude: true, getStatus: 1 });
+		runScript(shell, agentSh, envFor(fake, home, stub, { WASMDROID_RELAY_ORIGIN: "http://127.0.0.1:8505" }));
+		assert.deepEqual(claudeArgs(stub).slice(1), [`mcp add --scope user wasmdroid -- ${path.join(home, ".wasmdroid-relay", "wasmdroid-relay")} mcp -origin http://127.0.0.1:8505`]);
+		// An entry that is there already is left alone.
+		home = freshHome(); stub = stubs({ claude: true, getStatus: 0 });
+		r = runScript(shell, agentSh, envFor(fake, home, stub));
+		assert.deepEqual(claudeArgs(stub), ["mcp get wasmdroid"]);
+		assert.match(r.stdout, /has a wasmdroid entry already: left as it is/);
+		// claude is not on the PATH: nothing is added.
+		home = freshHome(); stub = stubs();
+		r = runScript(shell, agentSh, envFor(fake, home, stub));
+		assert.equal(r.status, 0, r.stderr);
+		assert.deepEqual(claudeArgs(stub), []);
+		assert.doesNotMatch(r.stdout, /Added wasmdroid/);
+	}
+});
+
+test("agent.sh prints the command for other clients and starts no relay", { skip: !SHELLS.length && "no sh" }, () => {
+	const fake = fakeSetup(FAKE_PROGRAM);
+	const home = freshHome();
+	const r = runScript("sh", path.join(fake.scripts, "agent.sh"), envFor(fake, home, stubs()));
+	const fixed = path.join(home, ".wasmdroid-relay", "wasmdroid-relay");
+	assert.equal(r.status, 0, r.stderr);
+	assert.ok(r.stdout.includes(`the MCP server is this command (stdio): ${fixed} mcp\n`), r.stdout);
+	assert.ok(r.stdout.includes(`Its command is ${fixed} and its argument is mcp.\n`));
+	assert.equal(/local network/.test(r.stdout), process.platform === "darwin", "macOS's local-network question is named on macOS");
+	assert.ok(!existsSync(path.join(home, "log")), "no program ran");
+	assert.doesNotMatch(AGENT_SH.replace(/^#.*$/gm, ""), /exec "\$relay"|\$relay" -port|\bsudo\b/);
+	assert.doesNotMatch(AGENT_PS1, /Start-Process/);
+});
+
+test("agent.sh, agent.ps1, relay.sh and relay.ps1 carry the same SUMS", () => {
+	const sums = shSums();
+	for (const [name, text] of [["agent.sh", AGENT_SH], ["agent.ps1", AGENT_PS1], ["relay.ps1", PS1]]) assert.equal(sumsOf(text), sums, name);
+	for (const t of [AGENT_SH, AGENT_PS1]) {
+		assert.doesNotMatch(t, /python|pip |venv/i);
+		assert.match(t, /^[\t\n\r\x20-\x7e]*$/);
+	}
+	assert.match(AGENT_PS1, /\n& \{\n[^]*\n\}\n$/);
+	const outside = AGENT_PS1.replace(/@'\n[^]*?\n'@/g, "").match(/^\S/gm).join("");
+	assert.equal(outside, "#".repeat(AGENT_PS1.match(/^#/gm).length) + "&}", "nothing outside the block but comments");
+	assert.equal(one(AGENT_SH, /^FROM=(\S+)$/m, "FROM"), "https://wasmdroid.dev/relay");
+	assert.equal(one(AGENT_PS1, /^\t\$From = '([^']*)'$/m, "$From"), "https://wasmdroid.dev/relay");
+});
+
+test("agent-open.json is W12's bytes", { skip: !existsSync(path.join(WEB_TEST, "agent-open.json")) && `no ${WEB_TEST}/agent-open.json yet (set UNKERNEL_DIR)` }, () => {
+	assert.ok(readFileSync(path.join(HERE, "testdata", "agent-open.json")).equals(readFileSync(path.join(WEB_TEST, "agent-open.json"))), "relay/testdata/agent-open.json differs from the page's");
 });

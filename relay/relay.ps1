@@ -13,7 +13,8 @@
 # the folder to remove it). Its only network use is the program's download from wasmdroid.dev when the folder does not
 # hold it yet, and the program runs only if it has the SHA-256 written below. WASMDROID_RELAY_DIR: its folder (default
 # ~\.wasmdroid-relay). WASMDROID_RELAY_PORT: its port (default 6001). WASMDROID_RELAY_ORIGIN: the one page origin it
-# serves (default https://wasmdroid.dev).
+# serves (default https://wasmdroid.dev). WASMDROID_AGENT=open: your AI agent may open phones in new tabs of your
+# browser (agent.ps1 sets the agent up).
 
 # One script block, so that nothing it sets stays in your PowerShell session.
 & {
@@ -95,9 +96,15 @@ a0c07aff1a347c35f9ebd729e6590c06a48d7c18f735d459808b37b73513e3fd  wasmdroid-rela
 		}
 	}
 
+	# The fixed name that one line of an AI client's config can name on every computer (agent.ps1 makes the same copy).
+	# A copy that is in use is no error: the one there runs.
+	try { Copy-Item -LiteralPath $Relay -Destination (Join-Path $Dir 'wasmdroid-relay.exe') -Force -ErrorAction Stop } catch { }
+	# WASMDROID_AGENT=open lets an AI agent on this computer open phones in new tabs.
+	$RelayArgs = "-port $Port -origin `"$Origin`""
+	if ($env:WASMDROID_AGENT -eq 'open') { $RelayArgs += ' -agent-open' }
 	# The relay itself prints the link, the port-in-use answer, and "The relay stopped." on Ctrl+C.
 	try {
-		$proc = Start-Process -FilePath $Relay -ArgumentList "-port $Port -origin `"$Origin`"" -NoNewWindow -PassThru -ErrorAction Stop
+		$proc = Start-Process -FilePath $Relay -ArgumentList $RelayArgs -NoNewWindow -PassThru -ErrorAction Stop
 	} catch {
 		Write-Host "The relay did not start: $($_.Exception.Message)"
 		return

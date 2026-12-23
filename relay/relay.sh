@@ -14,7 +14,8 @@
 # the program's download from wasmdroid.dev when the folder does not hold it yet, and the program runs only if it has
 # the SHA-256 written below.
 # WASMDROID_RELAY_DIR: its folder (default ~/.wasmdroid-relay). WASMDROID_RELAY_PORT: its port (default 6001).
-# WASMDROID_RELAY_ORIGIN: the one page origin it serves (default https://wasmdroid.dev).
+# WASMDROID_RELAY_ORIGIN: the one page origin it serves (default https://wasmdroid.dev). WASMDROID_AGENT=open: your AI
+# agent may open phones in new tabs of your browser (agent.sh sets the agent up).
 
 PORT=${WASMDROID_RELAY_PORT:-6001}
 ORIGIN=${WASMDROID_RELAY_ORIGIN:-https://wasmdroid.dev}
@@ -91,8 +92,15 @@ main() {
 		fi
 		chmod 755 "$relay.part" && mv -f "$relay.part" "$relay" || fail "Could not put the relay into $dir."
 	fi
+	# The fixed name that one line of an AI client's config can name on every computer (agent.sh makes the same link).
+	ln -sfn "$name" "$dir/wasmdroid-relay" 2>/dev/null || true
+	# WASMDROID_AGENT=open lets an AI agent on this computer open phones in new tabs.
+	open=
+	if [ "${WASMDROID_AGENT:-}" = open ]; then
+		open=-agent-open
+	fi
 	# The relay itself prints the link, and "The relay stopped." on Ctrl+C.
-	exec "$relay" -port "$PORT" -origin "$ORIGIN" </dev/null
+	exec "$relay" -port "$PORT" -origin "$ORIGIN" ${open:+"$open"} </dev/null
 }
 
 main "$@"
