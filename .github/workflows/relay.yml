@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Aditya Salunkhe
+#
+# The relay's checks: its Go tests, its vet for the three systems it is built for, and the scripts' tests (the page's
+# files are not here, so the checks that read them skip themselves and say so). No secret.
+name: Relay
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  relay:
+    name: Relay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # The Go the programs are built with; the runner's own Go fetches it and pion's module graph, which go.sum checks.
+      GOTOOLCHAIN: go1.26.4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Go tests
+        working-directory: relay
+        run: go test -timeout 180s ./...
+
+      - name: Go vet for Linux
+        working-directory: relay
+        run: GOOS=linux go vet ./...
+
+      - name: Go vet for Windows
+        working-directory: relay
+        run: GOOS=windows go vet ./...
+
+      - name: Go vet for macOS
+        working-directory: relay
+        run: GOOS=darwin go vet ./...
+
+      - name: Scripts
+        run: node --test --test-timeout=180000 relay/scripts.test.mjs
