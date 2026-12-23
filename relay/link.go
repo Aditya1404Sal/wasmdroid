@@ -555,16 +555,8 @@ func (r *linkReq) fromRoom(m roomMsg) {
 			return
 		}
 		r.pageFp = fp
+		// The words wait for the page's offer: a page that holds another AI says hello to any joiner, then refuses it.
 		r.roomSay(map[string]string{"t": "hello", "fp": r.kit.fp, "mac": r.k.helloMac("get", r.kit.fp, r.who), "who": r.who})
-		if !r.held() {
-			r.mu.Lock()
-			r.words = r.k.checkWords(fp, r.kit.fp)
-			if r.st == "joining" {
-				r.st = "waiting"
-			}
-			r.notify()
-			r.mu.Unlock()
-		}
 	case "sdp":
 		r.offered(m)
 	case "approved":
@@ -581,7 +573,12 @@ func (r *linkReq) fromRoom(m roomMsg) {
 		}
 	case "refuse":
 		// After ready the room's refuse is its drop, not the person's (a re-join that ran out): the room is joined again.
-		if !r.held() {
+		// A page that holds another AI refuses busy.
+		switch {
+		case r.held():
+		case m.Why == "busy":
+			r.finish(firstRefusal(roomTaken))
+		default:
 			r.finish(refusedErr())
 		}
 	case "cancel":
@@ -741,6 +738,16 @@ func (r *linkReq) offered(m roomMsg) {
 	r.lastAnswer = map[string]string{"t": "sdp", "kind": "answer", "sdp": a2, "mac": r.k.sdpMac("answer", a2, m.SDP)}
 	r.roomSay(r.lastAnswer)
 	r.tell()
+	// The page offers only to a joiner it took, with its card up: now the words go to the AI.
+	if !r.held() {
+		r.mu.Lock()
+		r.words = r.k.checkWords(r.pageFp, r.kit.fp)
+		if r.st == "joining" {
+			r.st = "waiting"
+		}
+		r.notify()
+		r.mu.Unlock()
+	}
 }
 
 // tell sends the candidates not sent yet: only once the seat is approved, after the answer, while the room is up.

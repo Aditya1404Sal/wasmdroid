@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -285,6 +286,13 @@ func (p *testPage) onRoom(m map[string]any) {
 			p.say(map[string]any{"t": "cancel", "why": "unverified"})
 			return
 		}
+		if p.open >= 3 && p.agentFp != "" && fp != p.agentFp {
+			// The page holds another AI: this joiner is refused busy, and only its seat is freed.
+			p.mu.Unlock()
+			p.event("busy")
+			p.say(map[string]any{"t": "refuse", "why": "busy"})
+			return
+		}
 		p.agentFp, p.who, p.words = fp, who, p.k.checkWords(p.fp, fp)
 		again := p.accepted[fp]
 		fresh := p.open < 3
@@ -319,6 +327,15 @@ func (p *testPage) onRoom(m map[string]any) {
 		p.mu.Unlock()
 		if apply {
 			p.apply()
+		}
+	case "bye":
+		// The agent left: its peer is done, and the next joiner gets a new offer.
+		p.mu.Lock()
+		pc := p.pc
+		p.pc, p.open = nil, 0
+		p.mu.Unlock()
+		if pc != nil {
+			pc.Close()
 		}
 	case "cand":
 		c, ok := candOf(mustJSON(m["c"]))
@@ -863,6 +880,54 @@ func TestLinkSecondProgramIsBusy(t *testing.T) {
 	}
 	if d, err := call(t, ph, "snapshot"); err != nil {
 		t.Fatalf("the first program's call after: %s %v", d, err)
+	}
+}
+
+// A second program joins a held link while the first one's room seat is free: the page says hello, then refuses it
+// busy. It gets phone_busy, never waiting, and no progress message holds a check word.
+func TestLinkSecondProgramOnAHeldLink(t *testing.T) {
+	rm := newTestRoom(t)
+	rm.seat = 100 * time.Millisecond
+	pg := newTestPage(t, rm, testSecret)
+	pg.autoAccept = true
+	first := testLink(rm)
+	// The first program reaches the room once: after its socket drops, its seat is freed while its channels hold.
+	var dials atomic.Int32
+	first.Dial = func(ctx context.Context, url string) (*websocket.Conn, error) {
+		if dials.Add(1) > 1 {
+			return nil, fmt.Errorf("the room is out of reach")
+		}
+		return dialRoom(ctx, url)
+	}
+	_, ph := connectReady(t, first, pg)
+	rm.dropAgent(pg.k.room)
+	within(t, 5*time.Second, "the first program's seat free", func() bool {
+		rm.mu.Lock()
+		defer rm.mu.Unlock()
+		lk := rm.links[pg.k.room]
+		return lk != nil && lk.agent == nil
+	})
+	second := testLink(rm)
+	var mu sync.Mutex
+	var progress []string
+	data, ph2, err := second.Connect(context.Background(), linkOf(rm, testSecret), "b", 5*time.Second, func(s string) {
+		mu.Lock()
+		progress = append(progress, s)
+		mu.Unlock()
+	})
+	if ph2 != nil || code(err) != "phone_busy" {
+		t.Fatalf("the second program: %s %v", data, err)
+	}
+	words := pg.k.checkWords(pg.fp, second.kit.fp)
+	mu.Lock()
+	defer mu.Unlock()
+	for _, p := range progress {
+		if strings.Contains(p, words[0]) || strings.Contains(p, words[1]) {
+			t.Errorf("a progress message with a word: %q", p)
+		}
+	}
+	if d, err := call(t, ph, "snapshot"); err != nil {
+		t.Errorf("the first program's call: %s %v", d, err)
 	}
 }
 
