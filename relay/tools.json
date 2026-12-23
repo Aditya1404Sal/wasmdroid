@@ -322,7 +322,7 @@
 	{
 		"name": "press",
 		"title": "Press a key",
-		"description": "Press a key: BACK, HOME, APPS (the recent apps), ENTER, TAB, DEL, ESCAPE or a DPAD direction.",
+		"description": "Press a key: BACK, HOME, APPS (the app list), ENTER, TAB, DEL, ESCAPE or a DPAD direction.",
 		"inputSchema": {
 			"type": "object",
 			"properties": {
