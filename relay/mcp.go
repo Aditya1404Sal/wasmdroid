@@ -456,13 +456,15 @@ func (s *Server) tool(ctx context.Context, name string, args map[string]json.Raw
 			return answer{err: agentErr("program_old", "this program cannot link to phones: run the agent.sh (agent.ps1) command again for a newer one")}
 		}
 		var link string
-		var ms int64
+		// A whole number as the schema took it: 45000.0 and 2e3 too.
+		var ms json.Number
 		json.Unmarshal(args["link"], &link)
 		json.Unmarshal(args["wait_ms"], &ms)
+		f, _ := ms.Float64()
 		s.mu.Lock()
 		who := s.who
 		s.mu.Unlock()
-		data, ph, err := s.Link.Connect(ctx, link, who, time.Duration(ms)*time.Millisecond, progress)
+		data, ph, err := s.Link.Connect(ctx, link, who, time.Duration(f)*time.Millisecond, progress)
 		return s.holding(data, ph, err)
 	case "list_phones":
 		return s.list(ctx)

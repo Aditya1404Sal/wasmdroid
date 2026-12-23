@@ -314,6 +314,24 @@ func TestMCPToolsBeforeAnyLink(t *testing.T) {
 	}
 }
 
+// A whole number may be written 45000.0 or 2e3 (the schema takes it): connect_phone waits that long, not 0.
+func TestMCPWaitWrittenWithAFraction(t *testing.T) {
+	link := &fakeLink{}
+	c := newClient(t, &Server{Phones: &Phones{}, Link: link})
+	c.initialize("2025-06-18", "a client")
+	for i, ms := range []string{"45000.0", "2e3"} {
+		c.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"connect_phone","arguments":{"link":"l","wait_ms":%s}}}`, i+1, ms))
+		if m := c.next(); m["result"] == nil {
+			t.Fatalf("%s: %v", ms, m)
+		}
+	}
+	link.mu.Lock()
+	defer link.mu.Unlock()
+	if len(link.waits) != 2 || link.waits[0] != 45*time.Second || link.waits[1] != 2*time.Second {
+		t.Errorf("waits %v", link.waits)
+	}
+}
+
 func TestMCPClientNameForTheCard(t *testing.T) {
 	link := &fakeLink{}
 	c := newClient(t, &Server{Phones: &Phones{}, Link: link})
