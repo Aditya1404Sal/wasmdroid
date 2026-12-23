@@ -14,6 +14,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"regexp"
+	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +27,10 @@ import (
 // TestMain runs main instead of the tests when a test starts this program with WASMDROID_RELAY_ARGS.
 func TestMain(m *testing.M) {
 	if args, ok := os.LookupEnv("WASMDROID_RELAY_ARGS"); ok {
+		// A test's program keeps its links' pion on loopback.
+		if os.Getenv("WASMDROID_TEST_PION") == "loopback" {
+			linkTune = loopbackPion
+		}
 		os.Args = append([]string{"wasmdroid-relay"}, strings.Fields(args)...)
 		main()
 		os.Exit(0)
@@ -116,6 +123,45 @@ func TestLicenses(t *testing.T) {
 	for _, s := range []string{"MIT", "Android robot is reproduced or modified from work created and shared by Google", "https://creativecommons.org/licenses/by/3.0/", "github.com/coder/websocket (ISC)", "Copyright (c) 2025 Coder", "Copyright 2009 The Go Authors."} {
 		if !strings.Contains(licenses, s) {
 			t.Errorf("LICENSES.md lacks %q", s)
+		}
+	}
+}
+
+// Every module built into the program is a row of LICENSES.md's table with its version, and each of its licences has
+// its text under a heading that names the module.
+func TestLicensesNameEveryModule(t *testing.T) {
+	bi, ok := debug.ReadBuildInfo()
+	if !ok || len(bi.Deps) == 0 {
+		t.Fatal("no build info")
+	}
+	rows := map[string][2]string{}
+	for _, m := range regexp.MustCompile(`(?m)^\| (\S+) \| (v\S+) \| ([^|]+?) \|$`).FindAllStringSubmatch(licenses, -1) {
+		rows[m[1]] = [2]string{m[2], m[3]}
+	}
+	modulePath := regexp.MustCompile(`[a-z0-9.-]+\.[a-z]+/[A-Za-z0-9._/-]+`)
+	headings := regexp.MustCompile(`(?m)^## (.+)$`).FindAllStringSubmatch(licenses, -1)
+	built := map[string]bool{}
+	for _, d := range bi.Deps {
+		if d.Replace != nil {
+			d = d.Replace
+		}
+		built[d.Path] = true
+		row, ok := rows[d.Path]
+		if !ok || row[0] != d.Version {
+			t.Errorf("%s %s: LICENSES.md's row %v", d.Path, d.Version, row)
+			continue
+		}
+		for _, l := range strings.Split(row[1], " and ") {
+			if !slices.ContainsFunc(headings, func(h []string) bool {
+				return strings.HasSuffix(h[1], " ("+l+")") && slices.Contains(modulePath.FindAllString(h[1], -1), d.Path)
+			}) {
+				t.Errorf("%s: no %s text under a heading that names it", d.Path, l)
+			}
+		}
+	}
+	for p := range rows {
+		if !built[p] {
+			t.Errorf("LICENSES.md has a row for %s, which is not built in", p)
 		}
 	}
 }
@@ -330,12 +376,19 @@ func TestMainMcpSubcommand(t *testing.T) {
 // mcp writes nothing: its HOME, its working folder and its TMPDIR stay empty through a session.
 func TestMCPWritesNothing(t *testing.T) {
 	home, work, tmp := t.TempDir(), t.TempDir(), t.TempDir()
+	// The link's site: a port on this computer that answers nothing.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := "http://" + ln.Addr().String()
+	ln.Close()
 	var lines []string
 	for i, m := range []string{
 		`"method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}`,
 		`"method": "tools/list"`, `"method": "ping"`,
 		`"method": "tools/call", "params": {"name": "list_phones", "arguments": {}}`,
-		`"method": "tools/call", "params": {"name": "connect_phone", "arguments": {"link": "https://wasmdroid.dev/ai#ai=AAAAAAAAAAAAAAAAAAAAAA"}}`,
+		`"method": "tools/call", "params": {"name": "connect_phone", "arguments": {"link": "` + origin + `/ai#ai=AAAAAAAAAAAAAAAAAAAAAA"}}`,
 		`"method": "tools/call", "params": {"name": "screenshot", "arguments": {"phone": "shopping@17"}}`,
 	} {
 		lines = append(lines, fmt.Sprintf(`{"jsonrpc": "2.0", "id": %d, %s}`, i, m))
@@ -347,7 +400,7 @@ func TestMCPWritesNothing(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe)
-	cmd.Env = append(os.Environ(), "WASMDROID_RELAY_ARGS=mcp", "HOME="+home, "TMPDIR="+tmp, "USERPROFILE="+home)
+	cmd.Env = append(os.Environ(), "WASMDROID_RELAY_ARGS=mcp -origin "+origin, "HOME="+home, "TMPDIR="+tmp, "USERPROFILE="+home)
 	cmd.Dir = work
 	in, err := cmd.StdinPipe()
 	if err != nil {

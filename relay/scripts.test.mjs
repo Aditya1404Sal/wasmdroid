@@ -7,8 +7,8 @@
 //
 //   UNKERNEL_DIR=<unkernel tree> RELAY_BIN_DIR=<relay/build.sh OUT> node --test relay/scripts.test.mjs
 //
-// UNKERNEL_DIR (default: the unkernel submodule) holds the page's words (web/src/wasmdroid-text.ts); without it those
-// checks are skipped. RELAY_BIN_DIR, a build, adds the checks against its files and runs this computer's program.
+// UNKERNEL_DIR (default: the unkernel submodule) holds the page's words (web/src/wasmdroid-text.ts) and the AI link's
+// test fixtures (web/test), which relay/testdata copies byte for byte; without it those checks are skipped. RELAY_BIN_DIR, a build, adds the checks against its files and runs this computer's program.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -24,6 +24,8 @@ const read = (f) => readFileSync(path.join(HERE, f), "utf8");
 const SH = read("relay.sh"), PS1 = read("relay.ps1"), MAIN = read("main.go");
 const TEXT = path.resolve(REPO, process.env.UNKERNEL_DIR || "unkernel", "web/src/wasmdroid-text.ts");
 const PAGE = existsSync(TEXT) ? readFileSync(TEXT, "utf8") : null;
+const WEB_TEST = path.resolve(REPO, process.env.UNKERNEL_DIR || "unkernel", "web/test");
+const FIXTURES = ["agent-wire.json", "agent-link-vector.json"];
 const BIN = process.env.RELAY_BIN_DIR ? path.resolve(process.env.RELAY_BIN_DIR) : null;
 const NAMES = ["darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64", "windows-amd64.exe", "windows-arm64.exe"].map((n) => `wasmdroid-relay-${n}`);
 const RUN_SH = "curl -fsSL https://wasmdroid.dev/relay.sh | sh";
@@ -147,6 +149,12 @@ test("the commands: the scripts' own, the page's, and the program's for another 
 	// The program's answer when the port is taken: the same command with WASMDROID_RELAY_PORT=6002, from its origin.
 	assert.equal(goConst("retryUnix").replace("%s", "https://wasmdroid.dev"), RUN_SH.replace("| sh", "| WASMDROID_RELAY_PORT=6002 sh"));
 	assert.equal(goConst("retryWindows").replace("%s", "https://wasmdroid.dev"), `$env:WASMDROID_RELAY_PORT = '6002'; ${RUN_PS1}`);
+});
+
+test("the link's fixtures are the unkernel tree's bytes", { skip: !FIXTURES.every((f) => existsSync(path.join(WEB_TEST, f))) && `no ${WEB_TEST} fixtures (set UNKERNEL_DIR)` }, () => {
+	for (const f of FIXTURES) {
+		assert.ok(readFileSync(path.join(HERE, "testdata", f)).equals(readFileSync(path.join(WEB_TEST, f))), `relay/testdata/${f} differs from the page's`);
+	}
 });
 
 test("no Python, ASCII only, and relay.ps1 is one script block", () => {

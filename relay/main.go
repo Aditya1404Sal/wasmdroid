@@ -34,6 +34,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/pion/webrtc/v4"
 )
 
 const (
@@ -147,9 +149,14 @@ func mcpFlags(args []string, getenv func(string) string, stderr io.Writer) (mcpC
 	return mcpConfig{Origin: normalizeOrigin(*origin), RelayPort: *port}, nil
 }
 
+// linkTune changes pion's settings for the program's links: nil but in the tests, which keep pion on loopback.
+var linkTune func(*webrtc.SettingEngine)
+
 // newMCPServer is the server mcp runs; c names the site of its links and the relay on this computer.
 func newMCPServer(c mcpConfig) *Server {
-	return &Server{Phones: &Phones{}, Now: time.Now}
+	s := &Server{Phones: &Phones{}, Now: time.Now}
+	s.Link = &Link{Origin: c.Origin, Now: time.Now, tune: linkTune, drop: s.Phones.Drop}
+	return s
 }
 
 // mcpMain runs the MCP server on stdio until stdin ends or a signal comes; it returns the exit status.
