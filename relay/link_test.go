@@ -51,6 +51,7 @@ var fastTimes = linkTimes{
 	flush:    time.Second,
 	settle:   300 * time.Millisecond,
 	retry:    50 * time.Millisecond,
+	tabRoom:  5 * time.Second,
 }
 
 // testLink is a program's Linker for the test room, its pion on loopback.

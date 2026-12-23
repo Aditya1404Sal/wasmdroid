@@ -36,6 +36,7 @@ type linkTimes struct {
 	flush    time.Duration   // a bye's time to go out
 	settle   time.Duration   // an opened tab's end, after its closed: its room's gone or its channels' close, within this
 	retry    time.Duration   // an opened phone's room that the tab has not opened yet: the next join, after this
+	tabRoom  time.Duration   // and the joins of that room end after this many retries' worth
 }
 
 var linkDefaults = linkTimes{
@@ -50,6 +51,7 @@ var linkDefaults = linkTimes{
 	flush:    time.Second,
 	settle:   2 * time.Second,
 	retry:    5 * time.Second,
+	tabRoom:  openIDLife,
 }
 
 // imageMax: a picture's bytes at most.

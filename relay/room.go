@@ -238,6 +238,7 @@ type roomSide struct {
 	up       bool      // the socket had its first message
 	token    string
 	tries    int  // failed tries since the last drop
+	tabTries int  // an opened phone's joins before its tab opened the room
 	answered bool // the last ping had its pong
 	ended    bool // the room said `end`: its close is expected
 	timer    *time.Timer
@@ -407,7 +408,11 @@ func (r *linkReq) roomLost(s *roomSock, code int) {
 		// The room let this side go and fromRoom said why; a close without that reason is a broken room.
 		r.finish(agentErr("link_ended", "the phone's room ended the request: call connect_phone again with the link"))
 	case !wasUp && rs.token == "" && code == roomNoRoom && r.closeOK != nil:
-		// An opened phone's tab has not opened the room yet.
+		// An opened phone's tab has not opened the room yet: tried again, for at most tabRoom.
+		if rs.tabTries++; rs.tabTries >= max(1, int(r.l.times.tabRoom/r.l.times.retry)) {
+			r.finish(agentErr("tab_waiting", "the new tab did not open its link within 2 minutes: ask your user to look at the tab, then call open_phone again"))
+			return
+		}
 		r.roomArm(r.l.times.retry, r.roomDial)
 	case !wasUp && rs.token == "":
 		r.finish(firstRefusal(code))

@@ -35,6 +35,7 @@ type chain struct {
 	claim   time.Duration // before its claimed
 	room    time.Duration // after claimed, before it opens the room
 	start   bool          // the phone's machine does not run when its link is up
+	noRoom  bool          // the tab claims its phone and never opens the room
 	name    string        // the name it claims when the program gave none
 	skip    bool          // no tab checks in
 	pages   []*testPage
@@ -75,7 +76,7 @@ func (ch *chain) tab(raw string) {
 	t := ch.t
 	secret, id := fragment(t, raw)
 	ch.mu.Lock()
-	refuse, claim, room, name, start := ch.refuse, ch.claim, ch.room, ch.name, ch.start
+	refuse, claim, room, name, start, noRoom := ch.refuse, ch.claim, ch.room, ch.name, ch.start, ch.noRoom
 	ch.mu.Unlock()
 	c, _, err := websocket.Dial(context.Background(), ch.rig.wsURL("/agent/"), &websocket.DialOptions{
 		Subprotocols: []string{agentProtocol}, HTTPHeader: http.Header{"Origin": {testSite}}})
@@ -103,6 +104,9 @@ func (ch *chain) tab(raw string) {
 	}
 	say(t, c, map[string]any{"t": "claimed", "name": name, "continued": continued})
 	c.Close(websocket.StatusNormalClosure, "")
+	if noRoom {
+		return
+	}
 	time.Sleep(room)
 	fp, _ := m["fp"].(string)
 	pg := newTestPageWith(t, ch.rm, secret, nil, func(p *testPage) {
@@ -365,6 +369,43 @@ func TestOpenPhoneRetriesTheRoomEvery5s(t *testing.T) {
 	joins := ch.rm.agentConnects()
 	if joins < 4 || joins > 20 {
 		t.Errorf("%d joins while the room was not there (every %v)", joins, fastTimes.retry)
+	}
+}
+
+// A tab that claimed its phone and never opens the room: the joins stop after the tab's time (2 minutes), and
+// open_phone answers tab_waiting.
+func TestOpenPhoneRoomNeverOpened(t *testing.T) {
+	ch := newChain(t, true)
+	ch.set(func() { ch.noRoom = true })
+	ch.op.Link.times.tabRoom = 500 * time.Millisecond
+	_, ph, err := ch.open(map[string]any{"name": "shopping"})
+	if ph != nil || code(err) != "tab_waiting" || err.Text != "the new tab did not open its link within 2 minutes: ask your user to look at the tab, then call open_phone again" {
+		t.Fatalf("%v %+v", ph, err)
+	}
+	joins := ch.rm.agentConnects()
+	if want := int(500 * time.Millisecond / fastTimes.retry); joins != want {
+		t.Errorf("%d joins, want %d", joins, want)
+	}
+	time.Sleep(10 * fastTimes.retry)
+	if n := ch.rm.agentConnects(); n != joins {
+		t.Errorf("%d joins after the end, %d before", n, joins)
+	}
+}
+
+// open_phone's whole start has its limit (15 minutes): then tab_waiting with its own text, and the room's joins stop.
+func TestOpenPhoneStartLimit(t *testing.T) {
+	ch := newChain(t, true)
+	ch.set(func() { ch.noRoom = true })
+	ch.op.times.start = time.Second
+	_, ph, err := ch.open(map[string]any{"name": "shopping"})
+	if ph != nil || code(err) != "tab_waiting" || err.Text != "the phone's tab did not connect within 15 minutes: ask your user to look at it" {
+		t.Fatalf("%v %+v", ph, err)
+	}
+	time.Sleep(2 * fastTimes.retry)
+	joins := ch.rm.agentConnects()
+	time.Sleep(10 * fastTimes.retry)
+	if n := ch.rm.agentConnects(); n != joins {
+		t.Errorf("%d joins after the end, %d before", n, joins)
 	}
 }
 

@@ -323,6 +323,11 @@ func (o *Opened) run(p *pendingOpen, req openReq) {
 	}
 	ph, err := r.running(ctx)
 	if err != nil {
+		if ctx.Err() != nil {
+			err = startOver()
+		}
+		// The request ends with the open, so its room is not joined again.
+		r.do(func() { r.finish(err) })
 		p.mu.Lock()
 		name := p.name
 		p.mu.Unlock()
@@ -375,9 +380,12 @@ func (o *Opened) open(ctx context.Context, p *pendingOpen, req openReq) *linkReq
 	m, err := readOpen(ctx, c, o.times.get("start"))
 	if err != nil {
 		var ew errWire
-		if errors.As(err, &ew) {
+		switch {
+		case errors.As(err, &ew):
 			p.fail(relayOld())
-		} else {
+		case ctx.Err() != nil:
+			p.fail(startOver())
+		default:
 			p.fail(o.relayGone())
 		}
 		return nil
@@ -409,6 +417,11 @@ func (o *Opened) open(ctx context.Context, p *pendingOpen, req openReq) *linkReq
 		p.fail(relayOld())
 	}
 	return nil
+}
+
+// startOver is open_phone's answer at the end of the phone's whole start.
+func startOver() *AgentErr {
+	return agentErr("tab_waiting", "the phone's tab did not connect within 15 minutes: ask your user to look at it")
 }
 
 // relayGone answers an open whose relay socket ended: the relay stopped (its port refuses) or started again, and the
