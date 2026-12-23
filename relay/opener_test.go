@@ -526,10 +526,11 @@ func TestOpenOldRelay(t *testing.T) {
 		}
 		return err
 	}
-	if err := run(serve(old), ""); code(err) != "relay_old" {
+	// No token file may also be a relay with another WASMDROID_RELAY_DIR: the text says so.
+	if err := run(serve(old), ""); code(err) != "relay_old" || !strings.HasSuffix(err.Text, "; or the relay was started with WASMDROID_RELAY_DIR: start it without, or give your AI client the same WASMDROID_RELAY_DIR") {
 		t.Errorf("a port with no token file: %v", err)
 	}
-	if err := run(serve(old), strings.Repeat("ab", 32)); code(err) != "relay_old" {
+	if err := run(serve(old), strings.Repeat("ab", 32)); code(err) != "relay_old" || strings.Contains(err.Text, "WASMDROID_RELAY_DIR") {
 		t.Errorf("an old relay's 403: %v", err)
 	}
 	if err := run(freeTCPPort(t), ""); code(err) != "relay_not_running" {

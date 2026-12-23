@@ -122,7 +122,9 @@ func (o *Opened) relay(ctx context.Context) (*websocket.Conn, welcomeMsg, *Agent
 			return nil, welcomeMsg{}, relayNotRunning(o.Port)
 		}
 		c.Close()
-		return nil, welcomeMsg{}, relayOld()
+		old := relayOld()
+		old.Text += "; or the relay was started with WASMDROID_RELAY_DIR: start it without, or give your AI client the same WASMDROID_RELAY_DIR"
+		return nil, welcomeMsg{}, old
 	}
 	dctx, cancel := context.WithTimeout(ctx, o.times.get("dial"))
 	defer cancel()
