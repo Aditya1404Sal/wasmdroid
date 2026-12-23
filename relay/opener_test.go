@@ -236,14 +236,17 @@ func TestOpenPhoneAtMostFour(t *testing.T) {
 	}
 }
 
-// The page's refusals pass through the relay as they are.
+// The page's refusals pass through the relay as they are; a version the page does not serve is bad_target.
 func TestOpenPhoneRefusedByThePage(t *testing.T) {
-	for _, why := range []string{"name_taken", "browser_full", "phone_busy"} {
+	for _, why := range []string{"name_taken", "browser_full", "phone_busy", "bad_target"} {
 		ch := newChain(t, true)
 		ch.set(func() { ch.refuse = why })
-		_, ph, err := ch.open(map[string]any{"name": "shopping"})
+		_, ph, err := ch.open(map[string]any{"name": "shopping", "android": "16"})
 		if ph != nil || code(err) != why {
 			t.Errorf("%s: %v %v", why, ph, err)
+		}
+		if why == "bad_target" && err.Text != "this browser's page does not serve Android 16: ask for a version it serves" {
+			t.Errorf("bad_target text %q", err.Text)
 		}
 		// The refused open is over: the next one is a new tab.
 		ch.set(func() { ch.refuse = "" })
@@ -457,17 +460,35 @@ func TestOpenPhoneOpenFailed(t *testing.T) {
 	}
 }
 
-// A name by v11's rule; a lite phone is Android 17's.
+// A name by v11's rule; a lite phone is Android 17's: bad_target with the rule, and no tab. The relay's own check of
+// the same rules answers the same.
 func TestOpenPhoneChecksTheName(t *testing.T) {
+	const nameRule = "a phone's name is 1 to 40 letters, digits, spaces, dashes and underscores, not only spaces: choose another name"
+	const liteRule = "a lite phone is Android 17 only: set android to 17 or lite to false"
 	ch := newChain(t, true)
-	for _, a := range []map[string]any{{"name": "shop@17"}, {"name": "a\nb"}, {"name": "   "}, {"android": "16", "lite": true}} {
-		_, ph, err := ch.open(a)
-		if ph != nil || err == nil {
-			t.Errorf("%v: %v %v", a, ph, err)
+	for _, c := range []struct {
+		args map[string]any
+		text string
+	}{
+		{map[string]any{"name": "shop@17"}, nameRule},
+		{map[string]any{"name": "a\nb"}, nameRule},
+		{map[string]any{"name": "   "}, nameRule},
+		{map[string]any{"android": "16", "lite": true}, liteRule},
+		{map[string]any{"android": "15", "lite": true}, liteRule},
+	} {
+		_, ph, err := ch.open(c.args)
+		if ph != nil || code(err) != "bad_target" || err.Text != c.text {
+			t.Errorf("%v: %v %+v", c.args, ph, err)
 		}
 	}
 	if len(ch.rig.runs()) != 0 {
 		t.Errorf("a tab opened")
+	}
+	// The relay refuses what the program's own check would (error bad): the same code, the rules named.
+	p := &pendingOpen{o: ch.op, changed: make(chan struct{})}
+	req := openReq{V: openV, Android: "16", Lite: true, Screen: "1080"}
+	if r := ch.op.open(context.Background(), p, req); r != nil || code(p.err) != "bad_target" || p.err.Text != nameRule+"; "+liteRule {
+		t.Errorf("the relay's check: %+v", p.err)
 	}
 }
 

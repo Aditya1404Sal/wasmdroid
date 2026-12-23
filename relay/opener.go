@@ -187,6 +187,12 @@ func (o *Opened) allow(ctx context.Context) *AgentErr {
 
 var screenSizes = map[string]string{"1440p": "1440", "1080p": "1080", "720p": "720", "480p": "480"}
 
+// The rules of open_phone's arguments, which the relay checks too.
+const (
+	nameRule = "a phone's name is 1 to 40 letters, digits, spaces, dashes and underscores, not only spaces: choose another name"
+	liteRule = "a lite phone is Android 17 only: set android to 17 or lite to false"
+)
+
 // Open is open_phone: the phone of that name, or a new one in a new tab. It answers ready with the phone, or starting
 // once its wait is over and the tab has claimed it; the next call with the name waits on the same open.
 func (o *Opened) Open(ctx context.Context, args json.RawMessage, progress func(string)) (json.RawMessage, Phone, *AgentErr) {
@@ -197,14 +203,14 @@ func (o *Opened) Open(ctx context.Context, args json.RawMessage, progress func(s
 	json.Unmarshal(args, &a)
 	name := strings.TrimSpace(a.Name)
 	if (a.Name != "" || name != "") && !phoneNameRe.MatchString(name) {
-		return nil, nil, agentErr("open_failed", "a phone's name is letters, digits, spaces, dashes and underscores, at most 40: choose another name")
+		return nil, nil, agentErr("bad_target", nameRule)
 	}
 	if a.Lite && a.Android != "17" {
-		return nil, nil, agentErr("open_failed", "a lite phone is Android 17 only: set android to 17 or lite to false")
+		return nil, nil, agentErr("bad_target", liteRule)
 	}
 	screen, ok := screenSizes[a.Screen]
 	if !ok {
-		return nil, nil, agentErr("open_failed", "screen is 1440p, 1080p, 720p or 480p")
+		return nil, nil, agentErr("bad_target", "screen is 1440p, 1080p, 720p or 480p")
 	}
 	req := openReq{V: openV, Name: name, Android: a.Android, Lite: a.Lite, Screen: screen, Fresh: a.Fresh}
 	key := strings.ToLower(name)
@@ -392,9 +398,13 @@ func (o *Opened) open(ctx context.Context, p *pendingOpen, req openReq) *linkReq
 	}
 	switch m := m.(type) {
 	case errorMsg:
-		if m.Why == "not_allowed" {
+		switch m.Why {
+		case "not_allowed":
 			p.fail(notAllowed())
-		} else {
+		case "bad":
+			// The relay's own check of the same rules.
+			p.fail(agentErr("bad_target", "%s; %s", nameRule, liteRule))
+		default:
 			p.fail(agentErr("open_failed", "the relay could not open a browser tab: its terminal shows the address, which your user can open themselves; or set WASMDROID_BROWSER"))
 		}
 	case tabMsg:
@@ -402,7 +412,7 @@ func (o *Opened) open(ctx context.Context, p *pendingOpen, req openReq) *linkReq
 		case m.State == "waiting" || m.Why == "expired":
 			p.fail(agentErr("tab_waiting", "no tab claimed the phone within 2 minutes: ask your user to look at the tab (the human check, or the browser's local network question), then call open_phone again"))
 		case m.State == "busy":
-			p.fail(busyErr(m.Why))
+			p.fail(busyErr(m.Why, req.Android))
 		default:
 			cont := m.Continued != nil && *m.Continued
 			r, jerr := o.Link.join(req.Secret, "", o.allow)
@@ -435,8 +445,10 @@ func (o *Opened) relayGone() *AgentErr {
 	return agentErr("tab_waiting", "the relay stopped while it opened the tab: ask your user to start the relay again and to look at the new tab, then call open_phone again")
 }
 
-func busyErr(why string) *AgentErr {
+func busyErr(why, android string) *AgentErr {
 	switch why {
+	case "bad_target":
+		return agentErr("bad_target", "this browser's page does not serve Android %s: ask for a version it serves", android)
 	case "browser_full":
 		return agentErr("browser_full", "the person's browser has %d phones that agents opened already: close_phone one, or ask your user to close a tab", openPhonesMax)
 	case "name_taken":

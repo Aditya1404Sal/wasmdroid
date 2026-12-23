@@ -40,7 +40,7 @@ var roomHexRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 var (
 	openScreens   = []string{"1440", "1080", "720", "480"}
-	openBusyWhys  = []string{"browser_full", "name_taken", "expired", "phone_busy"}
+	openBusyWhys  = []string{"browser_full", "name_taken", "expired", "phone_busy", "bad_target"}
 	openErrorWhys = []string{"not_allowed", "open_failed", "bad"}
 )
 

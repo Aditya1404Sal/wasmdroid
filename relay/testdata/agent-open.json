@@ -2,7 +2,7 @@
 	"about": "The relay's open check between the agent's program, the relay and a tab (wasmdroid-open.1 and wasmdroid-agent.1), as the program, the relay and the page's agent-open.ts check them. A row's text is sent as is; ok is the message rebuilt from its own fields, refused that the reader refuses it. names: v11's phone name rule, after trimming.",
 	"limits": {"OPEN_V":1,"OPEN_ID_LIFE_MS":120000,"OPEN_PHONES_MAX":4},
 	"rules": {"phoneName":"^[\\p{L}\\p{M}\\p{N} _-]{1,40}$","secret":"^[A-Za-z0-9_-]{22}$","openId":"^[A-Za-z0-9_-]{22}$","room":"^[0-9a-f]{32}$","fp":"^([0-9A-F]{2}:){31}[0-9A-F]{2}$"},
-	"enums": {"android":["15","16","17"],"screen":["1440","1080","720","480"],"busyWhy":["browser_full","name_taken","expired","phone_busy"],"errorWhy":["not_allowed","open_failed","bad"]},
+	"enums": {"android":["15","16","17"],"screen":["1440","1080","720","480"],"busyWhy":["browser_full","name_taken","expired","phone_busy","bad_target"],"errorWhy":["not_allowed","open_failed","bad"]},
 	"fromProgram": [
 		{"note":"hello","text":"{\"t\":\"hello\",\"v\":1,\"version\":\"0.0.3\"}","ok":{"t":"hello","v":1,"version":"0.0.3"}},
 		{"note":"hello of a newer program","text":"{\"t\":\"hello\",\"v\":2,\"version\":\"0.1.0\"}","ok":{"t":"hello","v":2,"version":"0.1.0"}},
@@ -62,6 +62,7 @@
 		{"note":"refused name_taken","text":"{\"t\":\"refused\",\"why\":\"name_taken\"}","ok":{"t":"refused","why":"name_taken"}},
 		{"note":"refused phone_busy","text":"{\"t\":\"refused\",\"why\":\"phone_busy\"}","ok":{"t":"refused","why":"phone_busy"}},
 		{"note":"refused expired","text":"{\"t\":\"refused\",\"why\":\"expired\"}","ok":{"t":"refused","why":"expired"}},
+		{"note":"refused bad_target","text":"{\"t\":\"refused\",\"why\":\"bad_target\"}","ok":{"t":"refused","why":"bad_target"}},
 		{"note":"refused for another reason","text":"{\"t\":\"refused\",\"why\":\"no\"}","refused":true},
 		{"note":"refused without a reason","text":"{\"t\":\"refused\"}","refused":true},
 		{"note":"a message of an unknown type","text":"{\"t\":\"hello\",\"v\":1,\"version\":\"0.0.3\"}","refused":true}
@@ -78,6 +79,7 @@
 		{"note":"tab busy name_taken","text":"{\"t\":\"tab\",\"state\":\"busy\",\"why\":\"name_taken\"}","ok":{"t":"tab","state":"busy","why":"name_taken"}},
 		{"note":"tab busy expired","text":"{\"t\":\"tab\",\"state\":\"busy\",\"why\":\"expired\"}","ok":{"t":"tab","state":"busy","why":"expired"}},
 		{"note":"tab busy phone_busy","text":"{\"t\":\"tab\",\"state\":\"busy\",\"why\":\"phone_busy\"}","ok":{"t":"tab","state":"busy","why":"phone_busy"}},
+		{"note":"tab busy bad_target","text":"{\"t\":\"tab\",\"state\":\"busy\",\"why\":\"bad_target\"}","ok":{"t":"tab","state":"busy","why":"bad_target"}},
 		{"note":"tab busy for another reason","text":"{\"t\":\"tab\",\"state\":\"busy\",\"why\":\"no\"}","refused":true},
 		{"note":"tab waiting","text":"{\"t\":\"tab\",\"state\":\"waiting\"}","ok":{"t":"tab","state":"waiting"}},
 		{"note":"tab in another state","text":"{\"t\":\"tab\",\"state\":\"open\"}","refused":true},
