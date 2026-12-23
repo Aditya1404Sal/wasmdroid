@@ -5,9 +5,12 @@ package main
 
 import (
 	"fmt"
+	"net"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -19,7 +22,7 @@ func visible(s string) string { return sgrRE.ReplaceAllString(s, "") }
 // bannerLines is the banner's lines between its blank first and last lines.
 func bannerLines(t *testing.T, lk look, origin string, port int) []string {
 	t.Helper()
-	text := bannerText(lk, origin, port)
+	text := bannerText(lk, origin, port, false)
 	if !strings.HasPrefix(text, "\n") || !strings.HasSuffix(text, "\n\n") {
 		t.Fatalf("no blank line around the banner: %q", text)
 	}
@@ -117,8 +120,8 @@ func TestLayoutCAt80ColumnsOrUnknownWidth(t *testing.T) {
 	if len(lines) != 14 || lines[5] != "" || !strings.HasPrefix(visible(lines[6]), "  ╭") {
 		t.Errorf("not the wordmark (5 lines), a blank line and the box: %q", visible(text))
 	}
-	unknown := bannerText(look{colours24, 0}, defaultOrigin, defaultPort)
-	if unknown != bannerText(look{colours24, 80}, defaultOrigin, defaultPort) {
+	unknown := bannerText(look{colours24, 0}, defaultOrigin, defaultPort, false)
+	if unknown != bannerText(look{colours24, 80}, defaultOrigin, defaultPort, false) {
 		t.Errorf("unknown width: %q", visible(unknown))
 	}
 }
@@ -137,7 +140,7 @@ func TestLayoutByWidth(t *testing.T) {
 		{long, 65535, []int{2 + 31 + 3 + boxWidth + 1, 2 + 31 + 3 + boxWidth, 2 + boxWidth + 1, 2 + boxWidth, 0}, "ACC-C"},
 	} {
 		for i, w := range c.widths {
-			text := bannerText(look{colours24, w}, c.origin, c.port)
+			text := bannerText(look{colours24, w}, c.origin, c.port, false)
 			got := "-"
 			if strings.Contains(text, mascotOutline) {
 				got = "A"
@@ -158,7 +161,7 @@ func TestLayoutByWidth(t *testing.T) {
 
 func TestColours256(t *testing.T) {
 	for _, w := range []int{120, 80} {
-		text := bannerText(look{colours256, w}, defaultOrigin, defaultPort)
+		text := bannerText(look{colours256, w}, defaultOrigin, defaultPort, false)
 		if strings.Contains(text, "38;2;") || strings.Contains(text, "48;2;") || !strings.Contains(text, "38;5;") {
 			t.Errorf("width %d: not 256 colours: %q", w, text)
 		}
@@ -190,7 +193,7 @@ func TestBoxHoldsTheRelaysWords(t *testing.T) {
 		{defaultOrigin, defaultPort, 48},
 		{"https://relay-test.preview.wasmdroid.dev", 65535, 68},
 	} {
-		words, inner := relayBox(c.origin, c.port, boxMin)
+		words, inner := relayBox(c.origin, c.port, boxMin, false)
 		link := fmt.Sprintf("%s/?wisp=ws://127.0.0.1:%d/", c.origin, c.port)
 		if inner != c.inner || inner != max(len(link), 48) {
 			t.Errorf("%s: inner width %d, want %d", c.origin, inner, c.inner)
@@ -219,7 +222,7 @@ func TestBoxHoldsTheRelaysWords(t *testing.T) {
 			}
 		}
 	}
-	words, _ := relayBox(defaultOrigin, defaultPort, boxMin)
+	words, _ := relayBox(defaultOrigin, defaultPort, boxMin, false)
 	want := []boxLine{
 		{"", "Chrome may ask to let wasmdroid reach devices on"},
 		{"", "your local network: allow it."},
@@ -303,6 +306,37 @@ func TestPixelData(t *testing.T) {
 		// Columns before 37 spell "wasm", the rest "droid".
 		if len(row) != 70 || strings.Contains(row[:37], "d") || strings.Contains(row[37:], "w") || strings.Trim(row, ".wd") != "" {
 			t.Errorf("wordmark row %d: %q", y, row)
+		}
+	}
+}
+
+// The line about an AI agent shows only when the relay allows one: in the box and in the plain lines.
+func TestBannerAgentLineOnlyWithTheAllowance(t *testing.T) {
+	for _, allow := range []bool{false, true} {
+		words, _ := relayBox(defaultOrigin, defaultPort, boxMin, allow)
+		found := false
+		for _, w := range words {
+			found = found || w.text == sayAgent
+		}
+		if found != allow {
+			t.Errorf("allow %v: box has the line %v", allow, found)
+		}
+		if got := strings.Contains(bannerText(look{colours24, 120}, defaultOrigin, defaultPort, allow), sayAgent); got != allow {
+			t.Errorf("allow %v: banner has the line %v", allow, got)
+		}
+		var out syncBuffer
+		sig := make(chan os.Signal, 1)
+		ln, _ := net.Listen("tcp", "127.0.0.1:0")
+		s := newServer(defaultOrigin, testAdbBase)
+		s.agent = &AgentOpen{Allow: allow}
+		done := make(chan int, 1)
+		go func() { done <- run(ln, &out, s, defaultPort, sig, look{}) }()
+		for end := time.Now().Add(5 * time.Second); !strings.Contains(out.String(), sayAllow) && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		}
+		sig <- os.Interrupt
+		<-done
+		if got := strings.Contains(out.String(), sayAgent+"\n"+sayAllow); got != allow {
+			t.Errorf("allow %v: plain lines %q", allow, out.String())
 		}
 	}
 }

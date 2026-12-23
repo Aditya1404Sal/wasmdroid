@@ -65,7 +65,7 @@ const (
 
 // bannerText is the start-up banner for lk, or "" for the plain lines. Layout A, the mascot on the left of the wordmark
 // and the box, when the terminal is wide enough; else layout C, the wordmark over the box; else "".
-func bannerText(lk look, origin string, port int) string {
+func bannerText(lk look, origin string, port int, agent bool) string {
 	if lk.colours == 0 {
 		return ""
 	}
@@ -74,8 +74,8 @@ func bannerText(lk look, origin string, port int) string {
 	wordWidth := utf8.RuneCountInString(wordmarkRows[0])
 	mascotWidth := utf8.RuneCountInString(mascotRows[0])
 	// Layout A's box is boxMin wide at least; layout C's is as wide as the wordmark. A terminal needs one column more.
-	rightA := newRight(wordmark, origin, port, boxMin, lk.colours)
-	rightC := newRight(wordmark, origin, port, wordWidth-boxBorders, lk.colours)
+	rightA := newRight(wordmark, origin, port, boxMin, lk.colours, agent)
+	rightC := newRight(wordmark, origin, port, wordWidth-boxBorders, lk.colours, agent)
 	needA := indent + mascotWidth + gap + max(wordWidth, rightA.width)
 	needC := indent + max(wordWidth, rightC.width)
 	width := lk.width
@@ -110,8 +110,8 @@ type rightColumn struct {
 }
 
 // newRight puts the box, at least minInner columns wide inside, under the wordmark.
-func newRight(wordmark []string, origin string, port, minInner, colours int) rightColumn {
-	words, inner := relayBox(origin, port, minInner)
+func newRight(wordmark []string, origin string, port, minInner, colours int, agent bool) rightColumn {
+	words, inner := relayBox(origin, port, minInner, agent)
 	lines := append(append(append([]string{}, wordmark...), ""), box(words, inner, colours)...)
 	return rightColumn{lines, inner + boxBorders}
 }
@@ -240,12 +240,18 @@ func nearest256(r, g, b int) int {
 type boxLine struct{ sgr, text string }
 
 // relayBox is the box's words, the same as the plain lines': sayRuns in bold, the link alone on its line and unstyled
-// so terminals find it, then sayAllow wrapped at spaces, its last sentence (how to stop) dim. inner is the box's width.
-func relayBox(origin string, port, minInner int) (lines []boxLine, inner int) {
+// so terminals find it, then sayAgent when the relay lets an AI agent open phones, then sayAllow wrapped at spaces, its
+// last sentence (how to stop) dim. inner is the box's width.
+func relayBox(origin string, port, minInner int, agent bool) (lines []boxLine, inner int) {
 	label, linkFormat, _ := strings.Cut(sayLink, ": ")
 	link := fmt.Sprintf(linkFormat, origin, port)
 	inner = max(utf8.RuneCountInString(link), minInner)
 	lines = []boxLine{{bold, sayRuns}, {"", label + ":"}, {"", link}}
+	if agent {
+		for _, l := range wrap(sayAgent, inner) {
+			lines = append(lines, boxLine{"", l})
+		}
+	}
 	sentences := strings.SplitAfter(sayAllow, ". ")
 	for i, s := range sentences {
 		sgr := ""

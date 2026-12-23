@@ -6,7 +6,10 @@
 // and relay.ps1 fetch it, check its SHA-256 and run it. On /adb/ it opens adb's port for a page's phone while the page
 // offers it (adb.go).
 //
-//	wasmdroid-relay [-port 6001] [-adb-port 15555] [-origin https://wasmdroid.dev]
+//	wasmdroid-relay [-port 6001] [-adb-port 15555] [-origin https://wasmdroid.dev] [-agent-open]
+//
+// -agent-open lets an AI agent on this computer open phones in new browser tabs (agentopen.go): its program proves
+// itself with the token file the relay writes at its start and removes at its end (token.go).
 //
 // Exit status: 128 + the signal's number after Ctrl+C or TERM, 3 when the port is in use, 1 or 2 for other failures.
 //
@@ -51,6 +54,7 @@ const (
 	sayLink    = "Open this link to use it: %s/?wisp=ws://127.0.0.1:%d/"
 	sayAllow   = "Chrome may ask to let wasmdroid reach devices on your local network: allow it. Press Ctrl+C to stop the relay."
 	sayStopped = "The relay stopped."
+	sayAgent   = "Your AI agent may open phones in new tabs."
 )
 
 // When the port is taken: the command that starts it on another port, from the page's own site.
@@ -70,6 +74,7 @@ func main() {
 	port := flag.Int("port", defaultPort, "the port on 127.0.0.1 (1 to 65535)")
 	adbPort := flag.Int("adb-port", adbBasePort, "phone 0's adb port on 127.0.0.1; phone n's is this plus 2n")
 	origin := flag.String("origin", defaultOrigin, "the one page origin whose WebSockets it takes")
+	agentOpen := flag.Bool("agent-open", false, "let an AI agent on this computer open phones in new browser tabs")
 	showLicenses := flag.Bool("licenses", false, "print the licenses of the relay and of the code built into it")
 	flag.Parse()
 	if *showLicenses {
@@ -94,6 +99,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "The relay could not listen on 127.0.0.1:%d: %v\n", *port, err)
 		os.Exit(1)
 	}
+	s := newServer(o, *adbPort)
+	token, removeToken, err := writeToken(tokenDir(), *port)
+	if err != nil {
+		// The relay's own work does not need it: only an agent's program does.
+		fmt.Fprintf(os.Stderr, "The relay could not write its token file, so an AI agent's program cannot ask it to open phones: %v\n", err)
+		token, removeToken = "", func() {}
+	}
+	s.agent = newAgentOpen(o, *port, *agentOpen, token, os.Stdout)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	terminal, width, enable := terminalOut(os.Stdout)
@@ -107,8 +120,9 @@ func main() {
 			lk = look{}
 		}
 	}
-	code := run(ln, os.Stdout, newServer(o, *adbPort), *port, sig, lk)
+	code := run(ln, os.Stdout, s, *port, sig, lk)
 	restore()
+	removeToken()
 	os.Exit(code)
 }
 
@@ -155,7 +169,8 @@ var linkTune func(*webrtc.SettingEngine)
 // newMCPServer is the server mcp runs; c names the site of its links and the relay on this computer.
 func newMCPServer(c mcpConfig) *Server {
 	s := &Server{Phones: &Phones{}, Now: time.Now}
-	s.Link = &Link{Origin: c.Origin, Now: time.Now, tune: linkTune, drop: s.Phones.Drop}
+	link := &Link{Origin: c.Origin, Now: time.Now, tune: linkTune, drop: s.Phones.Drop}
+	s.Link, s.Open = link, &Opened{Link: link, Port: c.RelayPort}
 	return s
 }
 
@@ -194,19 +209,24 @@ func mcpMain(args []string) int {
 	return 0
 }
 
-// server sends /adb/ to adb and every other path to the Wisp relay.
+// server sends /adb/ to adb, /agent/open and /agent/ to the agent's open check and every other path to the Wisp relay.
 type server struct {
 	*Relay
-	adb *Adb
+	adb   *Adb
+	agent *AgentOpen // nil: no open check (tests)
 }
 
 func newServer(origin string, adbPort int) server {
-	return server{&Relay{Origin: origin}, &Adb{Origin: origin, BasePort: adbPort}}
+	return server{Relay: &Relay{Origin: origin}, adb: &Adb{Origin: origin, BasePort: adbPort}}
 }
 
 func (s server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if req.URL.Path == "/adb/" {
 		s.adb.ServeHTTP(w, req)
+		return
+	}
+	if s.agent != nil && (req.URL.Path == "/agent/open" || req.URL.Path == "/agent/") {
+		s.agent.ServeHTTP(w, req)
 		return
 	}
 	s.Relay.ServeHTTP(w, req)
@@ -218,8 +238,11 @@ func run(ln net.Listener, out io.Writer, r server, port int, sig <-chan os.Signa
 	srv := &http.Server{Handler: r, ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
-	if banner := bannerText(lk, r.Origin, port); banner != "" {
+	agent := r.agent != nil && r.agent.Allow
+	if banner := bannerText(lk, r.Origin, port, agent); banner != "" {
 		fmt.Fprint(out, banner)
+	} else if agent {
+		fmt.Fprintf(out, "%s\n"+sayLink+"\n%s\n%s\n", sayRuns, r.Origin, port, sayAgent, sayAllow)
 	} else {
 		fmt.Fprintf(out, "%s\n"+sayLink+"\n%s\n", sayRuns, r.Origin, port, sayAllow)
 	}

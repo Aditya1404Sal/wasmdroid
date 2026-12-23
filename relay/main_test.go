@@ -26,6 +26,12 @@ import (
 
 // TestMain runs main instead of the tests when a test starts this program with WASMDROID_RELAY_ARGS.
 func TestMain(m *testing.M) {
+	// No test writes a token file into the person's own relay folder.
+	dir := ""
+	if os.Getenv("WASMDROID_RELAY_DIR") == "" {
+		dir, _ = os.MkdirTemp("", "relay-test-")
+		os.Setenv("WASMDROID_RELAY_DIR", dir)
+	}
 	if args, ok := os.LookupEnv("WASMDROID_RELAY_ARGS"); ok {
 		// A test's program keeps its links' pion on loopback.
 		if os.Getenv("WASMDROID_TEST_PION") == "loopback" {
@@ -35,7 +41,11 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	if dir != "" {
+		os.RemoveAll(dir)
+	}
+	os.Exit(code)
 }
 
 // What it prints in the plain look, for the default origin and port: the page's RELAY_SCRIPT_SAYS (scripts.test.mjs
@@ -49,7 +59,7 @@ func TestPrintsThreeLinesThenStoppedOnSignal(t *testing.T) {
 // In a terminal it prints the banner instead, and the same last line.
 func TestPrintsBannerThenStoppedOnSignal(t *testing.T) {
 	lk := lookFrom(envOf("COLORTERM", "truecolor", "TERM", "xterm"), true, 120, "darwin")
-	banner := bannerText(lk, defaultOrigin, defaultPort)
+	banner := bannerText(lk, defaultOrigin, defaultPort, false)
 	if !strings.Contains(banner, "https://wasmdroid.dev/?wisp=ws://127.0.0.1:6001/") {
 		t.Fatalf("banner %q", banner)
 	}

@@ -49,6 +49,8 @@ var fastTimes = linkTimes{
 	gone:     300 * time.Millisecond,
 	keep:     time.Minute,
 	flush:    time.Second,
+	settle:   300 * time.Millisecond,
+	retry:    50 * time.Millisecond,
 }
 
 // testLink is a program's Linker for the test room, its pion on loopback.
@@ -69,8 +71,12 @@ type testPage struct {
 	cert webrtc.Certificate
 	fp   string
 
-	autoAccept bool  // Accept as soon as the words are there
-	noApply    bool  // never apply the answer: no path
+	autoAccept bool   // Accept as soon as the words are there
+	noApply    bool   // never apply the answer: no path
+	name       string // the phone's name; "" is shopping
+	opened     bool   // the phone was opened by an agent
+	vouched    string // accept by itself only the agent with this fingerprint ("" accepts any)
+	onClose    func(p *testPage, save bool)
 	phoneV     int64 // the phone's v; 0 is 1
 	// answer is a call's result: data (a JSON object), a picture, or an error; nil gives {"tool": <tool>}.
 	answer func(c callMsg) (string, []byte, *wireErr)
@@ -108,6 +114,12 @@ func newTestPage(t *testing.T, rm *testRoom, secret string) *testPage {
 
 func newTestPageTuned(t *testing.T, rm *testRoom, secret string, tune func(*webrtc.SettingEngine)) *testPage {
 	t.Helper()
+	return newTestPageWith(t, rm, secret, tune, nil)
+}
+
+// newTestPageWith runs init on the page before it opens the room.
+func newTestPageWith(t *testing.T, rm *testRoom, secret string, tune func(*webrtc.SettingEngine), init func(*testPage)) *testPage {
+	t.Helper()
 	k, err := deriveKeys(secret, linkNames)
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +140,9 @@ func newTestPageTuned(t *testing.T, rm *testRoom, secret string, tune func(*webr
 		api: webrtc.NewAPI(webrtc.WithSettingEngine(se)), cert: *cert, fp: normFp(fps[0].Value),
 		accepted: map[string]bool{}, ch: map[string]*webrtc.DataChannel{}, netIn: make(chan []byte, 1024), events: make(chan string, 1024)}
 	t.Cleanup(p.close)
+	if init != nil {
+		init(p)
+	}
 	p.dial(false)
 	p.await("open")
 	return p
@@ -265,7 +280,7 @@ func (p *testPage) onRoom(m map[string]any) {
 			p.mu.Lock()
 			p.approved = true
 			p.mu.Unlock()
-		} else if p.autoAccept {
+		} else if p.autoAccept && (p.vouched == "" || p.vouched == fp) {
 			p.Accept()
 		}
 	case "sdp":
@@ -452,7 +467,11 @@ func (p *testPage) onCtl(pc *webrtc.PeerConnection, msg webrtc.DataChannelMessag
 		if v == 0 {
 			v = 1
 		}
-		p.ctlSend(phoneMsg{"phone", v, "shopping", "17", false, screenSize{1080, 1920, 480}, false})
+		name := p.name
+		if name == "" {
+			name = "shopping"
+		}
+		p.ctlSend(phoneMsg{"phone", v, name, "17", false, screenSize{1080, 1920, 480}, p.opened})
 		p.event("phone")
 	case callMsg:
 		p.mu.Lock()
@@ -462,6 +481,11 @@ func (p *testPage) onCtl(pc *webrtc.PeerConnection, msg webrtc.DataChannelMessag
 		go p.run(m)
 	case cancelMsg:
 		p.event(fmt.Sprintf("cancel %d", m.Call))
+	case closeMsg:
+		p.event(fmt.Sprintf("close %v", m.Save))
+		if p.onClose != nil {
+			go p.onClose(p, m.Save)
+		}
 	case numMsg:
 		if m.T == "ping" {
 			p.ctlSend(numMsg{"pong", m.N})

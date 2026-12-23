@@ -1,0 +1,551 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// chain is a program's Opened, the relay's open check and the test room, with a stand-in for the browser tab: the
+// program the relay runs is the tab (what its URL carries, over /agent/ and then the room).
+type chain struct {
+	t   *testing.T
+	rm  *testRoom
+	rig *openRig
+	op  *Opened
+	dir string
+
+	mu      sync.Mutex
+	refuse  string        // the tab refuses with this reason
+	claim   time.Duration // before its claimed
+	room    time.Duration // after claimed, before it opens the room
+	name    string        // the name it claims when the program gave none
+	skip    bool          // no tab checks in
+	pages   []*testPage
+	onClose func(p *testPage, save bool)
+	opens   []map[string]any
+}
+
+func newChain(t *testing.T, allow bool) *chain {
+	t.Helper()
+	rm := newTestRoom(t)
+	rig := newOpenRig(t, allow)
+	dir := t.TempDir()
+	if _, _, err := writeTokenAs(dir, rig.port, rig.token); err != nil {
+		t.Fatal(err)
+	}
+	ch := &chain{t: t, rm: rm, rig: rig, dir: dir, name: "quiet-fern-07"}
+	link := testLink(rm)
+	ch.op = &Opened{Link: link, Port: rig.port, Dir: dir}
+	ch.op.times = openTimes{dial: 2 * time.Second, say: 2 * time.Second, wait: 3 * time.Second, start: 20 * time.Second}
+	rig.runWith = ch.browser
+	return ch
+}
+
+// browser is the tab: it reads the URL the relay's program was given.
+func (ch *chain) browser(argv []string) error {
+	raw := argv[len(argv)-1]
+	ch.mu.Lock()
+	skip := ch.skip
+	ch.mu.Unlock()
+	if skip {
+		return nil
+	}
+	go ch.tab(raw)
+	return nil
+}
+
+func (ch *chain) tab(raw string) {
+	t := ch.t
+	secret, id := fragment(t, raw)
+	ch.mu.Lock()
+	refuse, claim, room, name := ch.refuse, ch.claim, ch.room, ch.name
+	ch.mu.Unlock()
+	c, _, err := websocket.Dial(context.Background(), ch.rig.wsURL("/agent/"), &websocket.DialOptions{
+		Subprotocols: []string{agentProtocol}, HTTPHeader: http.Header{"Origin": {testSite}}})
+	if err != nil {
+		t.Errorf("the tab: %v", err)
+		return
+	}
+	defer c.CloseNow()
+	say(t, c, map[string]any{"t": "open", "v": 1, "id": id, "room": roomOf(t, secret)})
+	m := hear(t, c)
+	ch.mu.Lock()
+	ch.opens = append(ch.opens, m)
+	ch.mu.Unlock()
+	if m["t"] != "opened" {
+		return
+	}
+	time.Sleep(claim)
+	if refuse != "" {
+		say(t, c, map[string]any{"t": "refused", "why": refuse})
+		return
+	}
+	continued := false
+	if s, _ := m["name"].(string); s != "" {
+		name = s
+	}
+	say(t, c, map[string]any{"t": "claimed", "name": name, "continued": continued})
+	c.Close(websocket.StatusNormalClosure, "")
+	time.Sleep(room)
+	fp, _ := m["fp"].(string)
+	pg := newTestPageWith(t, ch.rm, secret, nil, func(p *testPage) {
+		p.autoAccept, p.vouched, p.name, p.opened, p.onClose = true, fp, name, true, ch.onClose
+	})
+	ch.mu.Lock()
+	ch.pages = append(ch.pages, pg)
+	ch.mu.Unlock()
+}
+
+// set changes the stand-in tab's behaviour between calls.
+func (ch *chain) set(f func()) {
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	f()
+}
+
+func (ch *chain) page(i int) *testPage {
+	ch.t.Helper()
+	within(ch.t, 10*time.Second, "the tab's page", func() bool {
+		ch.mu.Lock()
+		defer ch.mu.Unlock()
+		return len(ch.pages) > i
+	})
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	return ch.pages[i]
+}
+
+func openArgs(m map[string]any) json.RawMessage {
+	b, _ := json.Marshal(m)
+	return b
+}
+
+func (ch *chain) open(args map[string]any) (json.RawMessage, Phone, *AgentErr) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return ch.op.Open(ctx, openArgs(args), nil)
+}
+
+func ready(t *testing.T, data json.RawMessage, ph Phone, err *AgentErr) Phone {
+	t.Helper()
+	if err != nil || ph == nil {
+		t.Fatalf("open: %s %v %v", data, ph, err)
+	}
+	return ph
+}
+
+func code(err *AgentErr) string {
+	if err == nil {
+		return ""
+	}
+	return err.Code
+}
+
+// open_phone opens the tab through the relay, the tab claims, the program joins the room and the person's page
+// accepts it by itself: ready with the phone, which this program holds as an opened one.
+func TestOpenPhoneReady(t *testing.T) {
+	ch := newChain(t, true)
+	ok, aerr := ch.op.Allowed(context.Background())
+	if !ok || aerr != nil {
+		t.Fatalf("allowed %v %v", ok, aerr)
+	}
+	data, ph, err := ch.open(map[string]any{"name": "shopping", "android": "17", "lite": true, "screen": "480p"})
+	ready(t, data, ph, err)
+	var d struct {
+		State     string
+		Name      string
+		Continued bool
+	}
+	json.Unmarshal(data, &d)
+	if d.State != "ready" || d.Name != "shopping" || d.Continued {
+		t.Errorf("answer %s", data)
+	}
+	if r := ph.Row(); r.Via != "opened" || r.Name != "shopping" || r.State != "ready" {
+		t.Errorf("row %+v", r)
+	}
+	// What the relay's program got: the URL's facts, and not the name.
+	raw := ch.rig.runs()[0]
+	url := raw[len(raw)-1]
+	if !strings.Contains(url, "android=17&new=1&agent=1&screen=480&lite=1") || strings.Contains(url, "shopping") {
+		t.Errorf("url %s", url)
+	}
+	if got, err := callOn(ph, "snapshot"); err != nil || got != `{"tool":"snapshot"}` {
+		t.Errorf("a call: %s %v", got, err)
+	}
+	// open_phone of the same name gives the phone it holds.
+	d2, ph2, err2 := ch.open(map[string]any{"name": "Shopping"})
+	if ph2 != ph || err2 != nil {
+		t.Errorf("again %s %v %v", d2, ph2, err2)
+	}
+	if n := len(ch.rig.runs()); n != 1 {
+		t.Errorf("%d tabs", n)
+	}
+}
+
+func callOn(ph Phone, tool string) (string, *AgentErr) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	d, _, err := ph.Call(ctx, tool, json.RawMessage(`{}`), nil)
+	return string(d), err
+}
+
+// No name: the page makes one up, and the answer says it.
+func TestOpenPhoneMadeUpName(t *testing.T) {
+	ch := newChain(t, true)
+	data, ph, err := ch.open(map[string]any{})
+	ready(t, data, ph, err)
+	if ph.Row().Name != "quiet-fern-07" || !strings.Contains(string(data), `"name":"quiet-fern-07"`) {
+		t.Errorf("answer %s row %+v", data, ph.Row())
+	}
+}
+
+// At most four phones opened by one program: the fifth is browser_full and no tab opens.
+func TestOpenPhoneAtMostFour(t *testing.T) {
+	ch := newChain(t, true)
+	for i := range openPhonesMax {
+		data, ph, err := ch.open(map[string]any{"name": "phone " + strconv.Itoa(i)})
+		ready(t, data, ph, err)
+	}
+	_, ph, err := ch.open(map[string]any{"name": "one too many"})
+	if ph != nil || code(err) != "browser_full" {
+		t.Errorf("fifth: %v %v", ph, err)
+	}
+	if n := len(ch.rig.runs()); n != openPhonesMax {
+		t.Errorf("%d tabs", n)
+	}
+}
+
+// The page's refusals pass through the relay as they are.
+func TestOpenPhoneRefusedByThePage(t *testing.T) {
+	for _, why := range []string{"name_taken", "browser_full", "phone_busy"} {
+		ch := newChain(t, true)
+		ch.set(func() { ch.refuse = why })
+		_, ph, err := ch.open(map[string]any{"name": "shopping"})
+		if ph != nil || code(err) != why {
+			t.Errorf("%s: %v %v", why, ph, err)
+		}
+		// The refused open is over: the next one is a new tab.
+		ch.set(func() { ch.refuse = "" })
+		data, ph, err := ch.open(map[string]any{"name": "shopping"})
+		ready(t, data, ph, err)
+		if n := len(ch.rig.runs()); n != 2 {
+			t.Errorf("%s: %d tabs", why, n)
+		}
+	}
+}
+
+// open_phone called again while the phone starts waits on the same open: one tab, one phone.
+func TestOpenPhoneTwiceWhileStarting(t *testing.T) {
+	ch := newChain(t, true)
+	ch.set(func() { ch.room = 600 * time.Millisecond })
+	type res struct {
+		data json.RawMessage
+		ph   Phone
+		err  *AgentErr
+	}
+	got := make(chan res, 2)
+	for range 2 {
+		go func() {
+			d, ph, err := ch.open(map[string]any{"name": "shopping"})
+			got <- res{d, ph, err}
+		}()
+		time.Sleep(100 * time.Millisecond)
+	}
+	a, b := <-got, <-got
+	ready(t, a.data, a.ph, a.err)
+	ready(t, b.data, b.ph, b.err)
+	if a.ph != b.ph {
+		t.Errorf("two phones")
+	}
+	if n := len(ch.rig.runs()); n != 1 {
+		t.Errorf("%d tabs", n)
+	}
+}
+
+// A phone that is not ready in the wait answers starting with the name, and the next call waits on the same open.
+func TestOpenPhoneStartingThenReady(t *testing.T) {
+	ch := newChain(t, true)
+	ch.op.times.wait = 300 * time.Millisecond
+	ch.set(func() { ch.room = 1200 * time.Millisecond })
+	var progress []string
+	ctx := context.Background()
+	data, ph, err := ch.op.Open(ctx, openArgs(map[string]any{"name": "shopping"}), func(s string) { progress = append(progress, s) })
+	if ph != nil || err != nil || !strings.Contains(string(data), `"state":"starting"`) || !strings.Contains(string(data), `"name":"shopping"`) {
+		t.Fatalf("first %s %v %v", data, ph, err)
+	}
+	if len(progress) == 0 {
+		t.Errorf("no progress")
+	}
+	ch.op.times.wait = 5 * time.Second
+	data, ph, err = ch.op.Open(ctx, openArgs(map[string]any{"name": "shopping"}), nil)
+	ready(t, data, ph, err)
+	if n := len(ch.rig.runs()); n != 1 {
+		t.Errorf("%d tabs", n)
+	}
+}
+
+// The room's first-join 4404 until the tab opened it is tried again at the interval, and only here.
+func TestOpenPhoneRetriesTheRoomEvery5s(t *testing.T) {
+	if linkDefaults.retry != 5*time.Second {
+		t.Errorf("the default interval %v", linkDefaults.retry)
+	}
+	ch := newChain(t, true)
+	ch.set(func() { ch.room = 600 * time.Millisecond })
+	data, ph, err := ch.open(map[string]any{"name": "shopping"})
+	ready(t, data, ph, err)
+	joins := ch.rm.agentConnects()
+	if joins < 4 || joins > 20 {
+		t.Errorf("%d joins while the room was not there (every %v)", joins, fastTimes.retry)
+	}
+}
+
+// A tab that does not check in: tab_waiting, and the open is kept for the next call until the relay gave it up.
+func TestOpenPhoneTabWaiting(t *testing.T) {
+	ch := newChain(t, true)
+	ch.set(func() { ch.skip = true })
+	ch.op.times.wait = 200 * time.Millisecond
+	ch.rig.ao.tabWait = 600 * time.Millisecond
+	_, ph, err := ch.open(map[string]any{"name": "shopping"})
+	if ph != nil || code(err) != "tab_waiting" {
+		t.Fatalf("first %v %v", ph, err)
+	}
+	// The same open is waited on: no second tab.
+	_, _, err = ch.open(map[string]any{"name": "shopping"})
+	if code(err) != "tab_waiting" || len(ch.rig.runs()) != 1 {
+		t.Errorf("second %v, %d tabs", err, len(ch.rig.runs()))
+	}
+	// The relay gave it up: the next call opens a new tab.
+	time.Sleep(900 * time.Millisecond)
+	ch.set(func() { ch.skip = false })
+	ch.op.times.wait = 5 * time.Second
+	data, ph, err := ch.open(map[string]any{"name": "shopping"})
+	ready(t, data, ph, err)
+	if n := len(ch.rig.runs()); n != 2 {
+		t.Errorf("%d tabs", n)
+	}
+}
+
+// Without the allowance: not_allowed from Allowed and from open, and nothing runs.
+func TestOpenPhoneWithoutTheAllowance(t *testing.T) {
+	ch := newChain(t, false)
+	if ok, err := ch.op.Allowed(context.Background()); ok || err != nil {
+		t.Errorf("allowed %v %v", ok, err)
+	}
+	_, ph, err := ch.open(map[string]any{"name": "shopping"})
+	if ph != nil || code(err) != "not_allowed" || len(ch.rig.runs()) != 0 {
+		t.Errorf("open %v %v, %d tabs", ph, err, len(ch.rig.runs()))
+	}
+}
+
+// A program that could not run: open_failed.
+func TestOpenPhoneOpenFailed(t *testing.T) {
+	ch := newChain(t, true)
+	ch.rig.runWith = func([]string) error { return fmt.Errorf("no browser") }
+	_, ph, err := ch.open(map[string]any{"name": "shopping"})
+	if ph != nil || code(err) != "open_failed" {
+		t.Errorf("%v %v", ph, err)
+	}
+}
+
+// A name by v11's rule; a lite phone is Android 17's.
+func TestOpenPhoneChecksTheName(t *testing.T) {
+	ch := newChain(t, true)
+	for _, a := range []map[string]any{{"name": "shop@17"}, {"name": "a\nb"}, {"name": "   "}, {"android": "16", "lite": true}} {
+		_, ph, err := ch.open(a)
+		if ph != nil || err == nil {
+			t.Errorf("%v: %v %v", a, ph, err)
+		}
+	}
+	if len(ch.rig.runs()) != 0 {
+		t.Errorf("a tab opened")
+	}
+}
+
+// An old relay (v0.0.2) answers 403 to the program's upgrade and 426 to a plain request; a new one with another
+// version is old too; a port nobody listens on is no relay.
+func TestOpenOldRelay(t *testing.T) {
+	serve := func(h http.HandlerFunc) int {
+		s := httptest.NewServer(h)
+		t.Cleanup(s.Close)
+		return s.Listener.Addr().(*net.TCPAddr).Port
+	}
+	old := func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") == "" {
+			w.WriteHeader(http.StatusUpgradeRequired)
+			return
+		}
+		http.Error(w, "Forbidden", http.StatusForbidden)
+	}
+	run := func(port int, token string) *AgentErr {
+		dir := t.TempDir()
+		if token != "" {
+			if _, _, err := writeTokenAs(dir, port, token); err != nil {
+				t.Fatal(err)
+			}
+		}
+		op := &Opened{Link: &Link{Origin: testSite}, Port: port, Dir: dir}
+		op.times = openTimes{dial: time.Second, say: time.Second, wait: time.Second, start: time.Second}
+		_, err := op.Allowed(context.Background())
+		_, _, err2 := op.Open(context.Background(), openArgs(map[string]any{}), nil)
+		if code(err) != code(err2) {
+			t.Errorf("Allowed %v, Open %v", err, err2)
+		}
+		return err
+	}
+	if err := run(serve(old), ""); code(err) != "relay_old" {
+		t.Errorf("a port with no token file: %v", err)
+	}
+	if err := run(serve(old), strings.Repeat("ab", 32)); code(err) != "relay_old" {
+		t.Errorf("an old relay's 403: %v", err)
+	}
+	if err := run(freeTCPPort(t), ""); code(err) != "relay_not_running" {
+		t.Errorf("no listener, no token: %v", err)
+	}
+	if err := run(freeTCPPort(t), strings.Repeat("ab", 32)); code(err) != "relay_not_running" {
+		t.Errorf("no listener, a stale token: %v", err)
+	}
+	// A relay of another version.
+	other := newOpenRig(t, true)
+	other.ao.version = "9.9.9"
+	dir := t.TempDir()
+	writeTokenAs(dir, other.port, other.token)
+	op := &Opened{Link: &Link{Origin: testSite}, Port: other.port, Dir: dir}
+	if _, err := op.Allowed(context.Background()); code(err) != "relay_old" {
+		t.Errorf("another version: %v", err)
+	}
+	// A relay that has a token file but runs without the allowance still answers.
+	if err := run(other.port, other.token); code(err) != "relay_old" {
+		t.Errorf("another version, Open: %v", err)
+	}
+}
+
+// close_phone of an opened phone: ctl close, then the page's closed and the tab's end.
+func TestClosePhoneOpened(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		onEnd func(p *testPage)
+		want  string
+	}{
+		{"the tab closes", func(p *testPage) { p.close() }, `{"saved":true,"tab":"closed"}`},
+		{"the tab stays", func(p *testPage) { p.ctlSend(bareMsg{"left-open"}) }, `{"saved":true,"tab":"left open"}`},
+		{"nothing within the wait", func(p *testPage) {}, `{"saved":true,"tab":"left open"}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ch := newChain(t, true)
+			ch.onClose = func(p *testPage, save bool) {
+				p.ctlSend(closedMsg{"closed", save})
+				time.Sleep(100 * time.Millisecond)
+				c.onEnd(p)
+			}
+			data, ph, err := ch.open(map[string]any{"name": "shopping"})
+			ready(t, data, ph, err)
+			pg := ch.page(0)
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			start := time.Now()
+			got, aerr := ph.Close(ctx, true)
+			if aerr != nil || string(got) != c.want {
+				t.Fatalf("close: %s %v, want %s", got, aerr, c.want)
+			}
+			if time.Since(start) > 5*time.Second {
+				t.Errorf("close took %v", time.Since(start))
+			}
+			within(t, 3*time.Second, "the page got close", func() bool { return containsStr(pg.got(), "close") })
+			// The phone is let go: its calls end.
+			if _, err := callOn(ph, "snapshot"); err == nil {
+				t.Errorf("a call after close")
+			}
+		})
+	}
+}
+
+func containsStr(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// save false goes to the page as it is.
+func TestClosePhoneOpenedWithoutSave(t *testing.T) {
+	ch := newChain(t, true)
+	ch.onClose = func(p *testPage, save bool) {
+		p.ctlSend(closedMsg{"closed", save})
+		time.Sleep(100 * time.Millisecond)
+		p.close()
+	}
+	data, ph, err := ch.open(map[string]any{"name": "shopping"})
+	ready(t, data, ph, err)
+	got, aerr := ph.Close(context.Background(), false)
+	if aerr != nil || string(got) != `{"saved":false,"tab":"closed"}` {
+		t.Errorf("close: %s %v", got, aerr)
+	}
+}
+
+// Closing an opened phone needs the allowance: a relay that runs without it answers not_allowed, and the phone stays.
+func TestClosePhoneOpenedNeedsTheAllowance(t *testing.T) {
+	ch := newChain(t, true)
+	data, ph, err := ch.open(map[string]any{"name": "shopping"})
+	ready(t, data, ph, err)
+	ch.rig.ao.mu.Lock()
+	ch.rig.ao.Allow = false
+	ch.rig.ao.mu.Unlock()
+	_, aerr := ph.Close(context.Background(), true)
+	if code(aerr) != "not_allowed" {
+		t.Errorf("close: %v", aerr)
+	}
+	pg := ch.page(0)
+	if containsStr(pg.got(), "close") {
+		t.Errorf("the page got a close")
+	}
+	if _, err := callOn(ph, "snapshot"); err != nil {
+		t.Errorf("the phone after a refused close: %v", err)
+	}
+}
+
+// The program writes nothing and the relay writes only its token file.
+func TestNothingOnDiskButTheToken(t *testing.T) {
+	work, tmp := t.TempDir(), t.TempDir()
+	old, _ := os.Getwd()
+	os.Chdir(work)
+	t.Cleanup(func() { os.Chdir(old) })
+	t.Setenv("TMPDIR", tmp)
+	ch := newChain(t, true)
+	ch.onClose = func(p *testPage, save bool) {
+		p.ctlSend(closedMsg{"closed", save})
+		time.Sleep(100 * time.Millisecond)
+		p.close()
+	}
+	data, ph, err := ch.open(map[string]any{"name": "shopping"})
+	ready(t, data, ph, err)
+	callOn(ph, "snapshot")
+	cctx, ccancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer ccancel()
+	ph.Close(cctx, true)
+	if got := names(t, ch.dir); len(got) != 1 || got[0] != "agent-"+strconv.Itoa(ch.rig.port)+".token" {
+		t.Errorf("the relay's folder %q", got)
+	}
+	for _, d := range []string{work, tmp} {
+		if got := names(t, d); len(got) != 0 {
+			t.Errorf("%s holds %q", filepath.Base(d), got)
+		}
+	}
+}

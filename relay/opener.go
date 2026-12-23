@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+
+package main
+
+// The program's Opener: open_phone and close_phone of the phones this program opens in tabs on this computer. It asks
+// the relay on /agent/open (the token file proves it is the same user's), the relay opens the tab, and when the tab
+// claimed its phone the program joins the link's room as any agent would; the tab accepts only this program's
+// fingerprint. Each phone holds a request of the Linker (link.go) like a linked one, and closes through its ctl.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// openTimes are the Opener's waits; tests shorten them. Zero is the default.
+type openTimes struct {
+	dial  time.Duration // the relay's socket
+	say   time.Duration // an answer of the relay that has no wait of its own
+	wait  time.Duration // one open_phone call, under the 55 s a tool has
+	start time.Duration // the phone's whole start, from the call that began it
+}
+
+func (t *openTimes) get(which string) time.Duration {
+	d, def := t.dial, 5*time.Second
+	switch which {
+	case "say":
+		d = t.say
+	case "wait":
+		d, def = t.wait, 50*time.Second
+	case "start":
+		d, def = t.start, 15*time.Minute
+	}
+	if d == 0 {
+		return def
+	}
+	return d
+}
+
+// Opened is the Opener of a program that has a relay on this computer at Port; Dir holds its token file ("" is
+// tokenDir()).
+type Opened struct {
+	Link *Link
+	Port int
+	Dir  string
+
+	times   openTimes
+	mu      sync.Mutex
+	pending []*pendingOpen // guarded by mu
+	held    []*linkReq     // guarded by mu: the phones that were ready
+}
+
+// pendingOpen is one open_phone from the first call until its phone is ready or the open failed.
+type pendingOpen struct {
+	o   *Opened
+	key string // the lower-case name that was asked for, "" for none
+
+	mu        sync.Mutex
+	name      string // the tab's claimed name, "" before
+	continued bool
+	ph        Phone
+	err       *AgentErr
+	changed   chan struct{}
+}
+
+func (p *pendingOpen) update(f func()) {
+	p.mu.Lock()
+	f()
+	close(p.changed)
+	p.changed = make(chan struct{})
+	p.mu.Unlock()
+}
+
+// fail ends the open: it is not pending any more when its callers hear it.
+func (p *pendingOpen) fail(err *AgentErr) {
+	p.o.remove(p)
+	p.update(func() { p.err = err })
+}
+
+func relayNotRunning(port int) *AgentErr {
+	return agentErr("relay_not_running", "no relay of this program's token answers on this computer's port %d: ask your user to start the relay (relay.sh, with WASMDROID_AGENT=open to allow phones for you) and call open_phone again", port)
+}
+
+func relayOld() *AgentErr {
+	return agentErr("relay_old", "the relay on this computer is not this program's version: ask your user to run relay.sh again (and this program's agent.sh if they run a newer relay)")
+}
+
+func notAllowed() *AgentErr {
+	return agentErr("not_allowed", "the person's relay runs without the allowance for phones of your own: ask your user to start it with WASMDROID_AGENT=open, or send you the link of a phone they opened")
+}
+
+func (o *Opened) dir() string {
+	if o.Dir != "" {
+		return o.Dir
+	}
+	return tokenDir()
+}
+
+// relay dials /agent/open and settles the versions: the open socket and the relay's welcome.
+func (o *Opened) relay(ctx context.Context) (*websocket.Conn, welcomeMsg, *AgentErr) {
+	b, err := os.ReadFile(tokenFile(o.dir(), o.Port))
+	if err != nil {
+		// No token: nothing listens (no relay), or a relay that has none (v0.0.2).
+		c, derr := (&net.Dialer{Timeout: o.times.get("dial")}).DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(o.Port)))
+		if derr != nil {
+			return nil, welcomeMsg{}, relayNotRunning(o.Port)
+		}
+		c.Close()
+		return nil, welcomeMsg{}, relayOld()
+	}
+	dctx, cancel := context.WithTimeout(ctx, o.times.get("dial"))
+	defer cancel()
+	url := "ws://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(o.Port)) + "/agent/open"
+	c, res, err := websocket.Dial(dctx, url, &websocket.DialOptions{
+		Subprotocols:    []string{openProtocol},
+		HTTPHeader:      http.Header{"Authorization": {"Bearer " + strings.TrimSpace(string(b))}},
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		switch {
+		case res == nil || res.StatusCode == http.StatusUnauthorized:
+			return nil, welcomeMsg{}, relayNotRunning(o.Port)
+		}
+		return nil, welcomeMsg{}, relayOld()
+	}
+	c.SetReadLimit(ctlMax)
+	if err := writeOpen(ctx, c, helloOut{"hello", openV, relayVersion}, o.times.get("say")); err != nil {
+		c.CloseNow()
+		return nil, welcomeMsg{}, relayOld()
+	}
+	m, err := readOpen(ctx, c, o.times.get("say"))
+	w, ok := m.(welcomeMsg)
+	if err != nil || !ok || w.Version != relayVersion {
+		c.CloseNow()
+		return nil, welcomeMsg{}, relayOld()
+	}
+	return c, w, nil
+}
+
+func writeOpen(ctx context.Context, c *websocket.Conn, m any, d time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	return c.Write(ctx, websocket.MessageText, encodeWire(m))
+}
+
+func readOpen(ctx context.Context, c *websocket.Conn, d time.Duration) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	_, b, err := c.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return decodeToProgramOpen(b)
+}
+
+// Allowed asks the relay whether it runs with -agent-open.
+func (o *Opened) Allowed(ctx context.Context) (bool, *AgentErr) {
+	c, w, err := o.relay(ctx)
+	if err != nil {
+		return false, err
+	}
+	c.Close(websocket.StatusNormalClosure, "")
+	return w.OpenAllowed, nil
+}
+
+// allow is what closing an opened phone needs.
+func (o *Opened) allow(ctx context.Context) *AgentErr {
+	ok, err := o.Allowed(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return notAllowed()
+	}
+	return nil
+}
+
+var screenSizes = map[string]string{"1440p": "1440", "1080p": "1080", "720p": "720", "480p": "480"}
+
+// Open is open_phone: the phone of that name, or a new one in a new tab. It answers ready with the phone, or starting
+// once its wait is over and the tab has claimed it; the next call with the name waits on the same open.
+func (o *Opened) Open(ctx context.Context, args json.RawMessage, progress func(string)) (json.RawMessage, Phone, *AgentErr) {
+	a := struct {
+		Name, Android, Screen string
+		Lite, Fresh           bool
+	}{Android: "17", Screen: "1080p"}
+	json.Unmarshal(args, &a)
+	name := strings.TrimSpace(a.Name)
+	if (a.Name != "" || name != "") && !phoneNameRe.MatchString(name) {
+		return nil, nil, agentErr("open_failed", "a phone's name is letters, digits, spaces, dashes and underscores, at most 40: choose another name")
+	}
+	if a.Lite && a.Android != "17" {
+		return nil, nil, agentErr("open_failed", "a lite phone is Android 17 only: set android to 17 or lite to false")
+	}
+	screen, ok := screenSizes[a.Screen]
+	if !ok {
+		return nil, nil, agentErr("open_failed", "screen is 1440p, 1080p, 720p or 480p")
+	}
+	req := openReq{V: openV, Name: name, Android: a.Android, Lite: a.Lite, Screen: screen, Fresh: a.Fresh}
+	key := strings.ToLower(name)
+
+	o.mu.Lock()
+	live := o.prune()
+	for _, r := range live {
+		if f := r.phoneFacts(); key != "" && strings.ToLower(f.Name) == key {
+			o.mu.Unlock()
+			return readyData(f.Name, true), r.phoneOf(), nil
+		}
+	}
+	p := o.find(key)
+	if p == nil {
+		if len(live)+len(o.pending) >= openPhonesMax {
+			o.mu.Unlock()
+			return nil, nil, agentErr("browser_full", "this program has %d phones open already: close_phone one of them first", openPhonesMax)
+		}
+		p = &pendingOpen{o: o, key: key, changed: make(chan struct{})}
+		o.pending = append(o.pending, p)
+		go o.run(p, req)
+	}
+	o.mu.Unlock()
+	return o.await(ctx, p, progress)
+}
+
+// prune drops the held phones whose link ended and gives the rest; it needs o.mu.
+func (o *Opened) prune() []*linkReq {
+	o.held = slicesDeleteEnded(o.held)
+	return o.held
+}
+
+func slicesDeleteEnded(l []*linkReq) []*linkReq {
+	out := l[:0:0]
+	for _, r := range l {
+		if !closedChan(r.finished) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// find is the open of that name (or, with no name, a nameless one no tab claimed yet); it needs o.mu.
+func (o *Opened) find(key string) *pendingOpen {
+	for _, p := range o.pending {
+		p.mu.Lock()
+		name := strings.ToLower(p.name)
+		p.mu.Unlock()
+		if (key != "" && (p.key == key || name == key)) || (key == "" && p.key == "" && name == "") {
+			return p
+		}
+	}
+	return nil
+}
+
+func (o *Opened) remove(p *pendingOpen) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for i, q := range o.pending {
+		if q == p {
+			o.pending = append(o.pending[:i:i], o.pending[i+1:]...)
+			return
+		}
+	}
+}
+
+func readyData(name string, continued bool) json.RawMessage {
+	b, _ := json.Marshal(map[string]any{"state": "ready", "name": name, "continued": continued})
+	return b
+}
+
+// await answers one open_phone call from the open's state, at most the call's wait.
+func (o *Opened) await(ctx context.Context, p *pendingOpen, progress func(string)) (json.RawMessage, Phone, *AgentErr) {
+	t := time.NewTimer(o.times.get("wait"))
+	defer t.Stop()
+	said := ""
+	for {
+		p.mu.Lock()
+		name, cont, ph, err, changed := p.name, p.continued, p.ph, p.err, p.changed
+		p.mu.Unlock()
+		switch {
+		case err != nil:
+			return nil, nil, err
+		case ph != nil:
+			return readyData(name, cont), ph, nil
+		}
+		text := "Opening a browser tab for the phone"
+		if name != "" {
+			text = "The phone is loading in its tab"
+		}
+		if progress != nil && text != said {
+			said = text
+			progress(text)
+		}
+		select {
+		case <-changed:
+		case <-t.C:
+			if name == "" {
+				return nil, nil, agentErr("tab_waiting", "the new tab has not claimed a phone yet: it may wait for the person (the human check, or the browser's question about the local network): call open_phone again to wait on it")
+			}
+			b, _ := json.Marshal(map[string]any{"state": "starting", "name": name, "continued": cont})
+			return b, nil, nil
+		case <-ctx.Done():
+			return nil, nil, ended(ctx, "open_phone was cancelled")
+		}
+	}
+}
+
+// run opens the tab through the relay and takes the phone: p's own goroutine, whatever the calls do.
+func (o *Opened) run(p *pendingOpen, req openReq) {
+	ctx, cancel := context.WithTimeout(context.Background(), o.times.get("start"))
+	defer cancel()
+	var r *linkReq
+	if r = o.open(ctx, p, req); r == nil {
+		return
+	}
+	for {
+		_, ph, err := r.await(ctx, time.Hour, nil)
+		if err != nil {
+			p.fail(err)
+			return
+		}
+		if ph != nil {
+			o.mu.Lock()
+			o.held = append(o.held, r)
+			o.mu.Unlock()
+			o.remove(p)
+			p.update(func() { p.ph = ph })
+			return
+		}
+	}
+}
+
+// open asks the relay and joins the room once the tab claimed the phone; nil with p failed otherwise.
+func (o *Opened) open(ctx context.Context, p *pendingOpen, req openReq) *linkReq {
+	req.Secret, req.Fp = o.Link.Make()
+	if req.Fp == "" {
+		p.fail(agentErr("timeout", "this program could not make its link certificate: call open_phone again"))
+		return nil
+	}
+	c, w, aerr := o.relay(ctx)
+	if aerr != nil {
+		p.fail(aerr)
+		return nil
+	}
+	defer c.CloseNow()
+	if !w.OpenAllowed {
+		p.fail(notAllowed())
+		return nil
+	}
+	if err := writeOpen(ctx, c, openIn{"open", req}, o.times.get("say")); err != nil {
+		p.fail(relayOld())
+		return nil
+	}
+	m, err := readOpen(ctx, c, o.times.get("start"))
+	if err != nil {
+		var ew errWire
+		if errors.As(err, &ew) {
+			p.fail(relayOld())
+		} else {
+			p.fail(agentErr("open_failed", "the relay did not answer the open: call open_phone again"))
+		}
+		return nil
+	}
+	switch m := m.(type) {
+	case errorMsg:
+		if m.Why == "not_allowed" {
+			p.fail(notAllowed())
+		} else {
+			p.fail(agentErr("open_failed", "the relay could not open a browser tab: its terminal shows the address, which your user can open themselves; or set WASMDROID_BROWSER"))
+		}
+	case tabMsg:
+		switch {
+		case m.State == "waiting" || m.Why == "expired":
+			p.fail(agentErr("tab_waiting", "no tab claimed the phone within 2 minutes: ask your user to look at the tab (the human check, or the browser's local network question), then call open_phone again"))
+		case m.State == "busy":
+			p.fail(busyErr(m.Why))
+		default:
+			cont := m.Continued != nil && *m.Continued
+			r, jerr := o.Link.join(req.Secret, "", o.allow)
+			if jerr != nil {
+				p.fail(jerr)
+				return nil
+			}
+			p.update(func() { p.name, p.continued = m.Name, cont })
+			return r
+		}
+	default:
+		p.fail(relayOld())
+	}
+	return nil
+}
+
+func busyErr(why string) *AgentErr {
+	switch why {
+	case "browser_full":
+		return agentErr("browser_full", "the person's browser has %d phones that agents opened already: close_phone one, or ask your user to close a tab", openPhonesMax)
+	case "name_taken":
+		return agentErr("name_taken", "a phone of that name exists and you asked for a new one: use another name, or open_phone it without fresh to continue it")
+	}
+	return agentErr("phone_busy", "that phone is open in a tab already, with another agent or the person: use another name, or wait")
+}
+
+// phoneFacts and phoneOf read a request's phone.
+func (r *linkReq) phoneFacts() phoneMsg {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.facts
+}
+
+func (r *linkReq) phoneOf() Phone {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.phone == nil {
+		return nil
+	}
+	return r.phone
+}

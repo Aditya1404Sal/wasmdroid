@@ -34,6 +34,8 @@ type linkTimes struct {
 	gone     time.Duration   // after the room's gone, the page's ctl pong within this
 	keep     time.Duration   // an ended request's answer waits this long for the next connect_phone
 	flush    time.Duration   // a bye's time to go out
+	settle   time.Duration   // an opened tab's end, after its closed: its room's gone or its channels' close, within this
+	retry    time.Duration   // an opened phone's room that the tab has not opened yet: the next join, after this
 }
 
 var linkDefaults = linkTimes{
@@ -46,6 +48,8 @@ var linkDefaults = linkTimes{
 	gone:     2 * time.Second,
 	keep:     2 * time.Minute,
 	flush:    time.Second,
+	settle:   2 * time.Second,
+	retry:    5 * time.Second,
 }
 
 // imageMax: a picture's bytes at most.
@@ -112,7 +116,22 @@ func (l *Link) Connect(ctx context.Context, link, who string, wait time.Duration
 	if err != nil {
 		return nil, nil, agentErr("timeout", "this program could not make its link certificate: call connect_phone again")
 	}
-	return l.request(k, who, kit).await(ctx, wait, progress)
+	return l.request(k, who, kit, nil).await(ctx, wait, progress)
+}
+
+// join is the request for a phone this program opened: its link is the one Make gave, and the room's 4404 before the
+// tab opened it is tried again. closeOK says whether closing the phone's tab is allowed.
+func (l *Link) join(secret, who string, closeOK func(context.Context) *AgentErr) (*linkReq, *AgentErr) {
+	k, err := deriveKeys(secret, linkNames)
+	if err != nil {
+		return nil, agentErr("link_bad", "the phone's link is cut or changed")
+	}
+	l.setup()
+	kit, err := l.kit.get(l.tune)
+	if err != nil {
+		return nil, agentErr("timeout", "this program could not make its link certificate: call open_phone again")
+	}
+	return l.request(k, who, kit, closeOK), nil
 }
 
 // Bye says goodbye on every link this program holds or asks for.
@@ -134,7 +153,7 @@ func (l *Link) Bye(ctx context.Context) {
 	}
 }
 
-func (l *Link) request(k keys, who string, kit *peerKit) *linkReq {
+func (l *Link) request(k keys, who string, kit *peerKit, closeOK func(context.Context) *AgentErr) *linkReq {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if r := l.reqs[k.room]; r != nil {
@@ -149,7 +168,7 @@ func (l *Link) request(k keys, who string, kit *peerKit) *linkReq {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &linkReq{l: l, k: k, who: who, kit: kit, ctx: ctx, cancel: cancel, finished: make(chan struct{}), closed: make(chan struct{}),
 		box: mailbox{wake: make(chan struct{}, 1)}, timers: map[string]*time.Timer{}, calls: map[int64]*linkCall{},
-		st: "joining", changed: make(chan struct{})}
+		st: "joining", changed: make(chan struct{}), closeOK: closeOK}
 	l.reqs[k.room] = r
 	go r.run()
 	r.do(r.start)
@@ -211,6 +230,8 @@ type linkReq struct {
 	timers       map[string]*time.Timer
 	tickT        *time.Timer
 	pingN        int64
+	closeOK      func(context.Context) *AgentErr // non-nil: a phone this program opened
+	closeW       *closeWait                      // its close_phone in flight
 
 	mu      sync.Mutex
 	st      string // guarded by mu: joining, waiting, connecting, ready, reconnecting, ended
@@ -397,6 +418,7 @@ func (r *linkReq) finish(err *AgentErr) {
 		return
 	}
 	r.ended = true
+	r.closeEnd(err)
 	for name := range r.timers {
 		r.disarm(name)
 	}
@@ -553,6 +575,7 @@ func (r *linkReq) fromRoom(m roomMsg) {
 			r.finish(agentErr("link_ended", "the phone's room ended the request: call connect_phone again with the link"))
 		}
 	case "gone":
+		r.tabGone()
 		// The page's room socket went: a crashed tab answers no ctl ping, and the link counts as lost.
 		if r.held() && r.live {
 			r.pingN++
@@ -800,7 +823,11 @@ func (r *linkReq) chMsg(g int, label string, m webrtc.DataChannelMessage) {
 			r.netOpen()
 		case "net-close":
 			r.netClose()
+		case "left-open":
+			r.leftOpen()
 		}
+	case closedMsg:
+		r.closedIn(msg.Saved)
 	case byeMsg:
 		r.pageBye(msg.Why)
 	}
@@ -840,6 +867,7 @@ func (r *linkReq) lost(g int) {
 	if g != r.gen || r.ended {
 		return
 	}
+	r.tabGone()
 	r.closePeer()
 	if !r.held() {
 		if r.approved && r.timers["noPath"] == nil {
@@ -1113,6 +1141,9 @@ func (p *linkedPhone) Call(ctx context.Context, tool string, args json.RawMessag
 
 // Close lets go of the phone: the person's tab stays, and a new connect_phone needs their Accept again.
 func (p *linkedPhone) Close(ctx context.Context, save bool) (json.RawMessage, *AgentErr) {
+	if p.r.closeOK != nil {
+		return p.r.closeOpened(ctx, save)
+	}
 	select {
 	case <-p.r.leave("left"):
 	case <-ctx.Done():
@@ -1129,5 +1160,114 @@ func (p *linkedPhone) Row() PhoneRow {
 	if r.st == "reconnecting" {
 		state = "reconnecting"
 	}
-	return PhoneRow{Name: r.facts.Name, Android: r.facts.Android, Screen: screenName(r.facts.Screen), State: state, Via: "link", Lite: r.facts.Lite, CPUs: 4}
+	via := "link"
+	if r.closeOK != nil {
+		via = "opened"
+	}
+	return PhoneRow{Name: r.facts.Name, Android: r.facts.Android, Screen: screenName(r.facts.Screen), State: state, Via: via, Lite: r.facts.Lite, CPUs: 4}
+}
+
+// closeWait is close_phone of an opened phone in flight: the page's closed, then the end of its tab.
+type closeWait struct {
+	done        chan closeResult
+	saved, have bool // the page's closed came, with saved
+	gone, over  bool // the tab's room or channels ended; the answer went
+}
+
+type closeResult struct {
+	saved bool
+	tab   string
+	err   *AgentErr
+}
+
+// closeOpened is close_phone of an opened phone: ctl close, then closed and the tab's end. The tab is closed
+// when its room's gone or its channels' close came within the settle time after closed, left open when the page said
+// left-open or nothing came.
+func (r *linkReq) closeOpened(ctx context.Context, save bool) (json.RawMessage, *AgentErr) {
+	if err := r.closeOK(ctx); err != nil {
+		return nil, err
+	}
+	cw := &closeWait{done: make(chan closeResult, 1)}
+	if !r.do(func() {
+		if r.closeW != nil {
+			cw.done <- closeResult{err: agentErr("timeout", "this phone is closing already: call close_phone again")}
+			return
+		}
+		if !r.open || r.ch["ctl"] == nil {
+			cw.done <- closeResult{err: agentErr("link_lost", "the phone's link is down: call close_phone again in a moment")}
+			return
+		}
+		r.closeW = cw
+		r.ctl(closeMsg{"close", save})
+	}) {
+		return nil, r.endErr()
+	}
+	var res closeResult
+	select {
+	case res = <-cw.done:
+	case <-ctx.Done():
+		return nil, ended(ctx, "the phone did not answer the close within 55 s: call close_phone again")
+	}
+	if res.err != nil {
+		return nil, res.err
+	}
+	select {
+	case <-r.leave("left"):
+	case <-ctx.Done():
+	}
+	r.l.forget(r)
+	b, _ := json.Marshal(map[string]any{"saved": res.saved, "tab": res.tab})
+	return b, nil
+}
+
+func (r *linkReq) closeFinish(res closeResult) {
+	if cw := r.closeW; cw != nil && !cw.over {
+		cw.over = true
+		r.disarm("settle")
+		cw.done <- res
+	}
+}
+
+func (r *linkReq) closedIn(saved bool) {
+	cw := r.closeW
+	if cw == nil || cw.have {
+		return
+	}
+	cw.have, cw.saved = true, saved
+	if cw.gone {
+		r.closeFinish(closeResult{saved: saved, tab: "closed"})
+		return
+	}
+	r.arm("settle", r.l.times.settle, func() { r.closeFinish(closeResult{saved: saved, tab: "left open"}) })
+}
+
+func (r *linkReq) leftOpen() {
+	if cw := r.closeW; cw != nil && cw.have {
+		r.closeFinish(closeResult{saved: cw.saved, tab: "left open"})
+	}
+}
+
+// tabGone: the tab's room socket or its channels ended.
+func (r *linkReq) tabGone() {
+	cw := r.closeW
+	if cw == nil || cw.over || cw.gone {
+		return
+	}
+	cw.gone = true
+	if cw.have {
+		r.closeFinish(closeResult{saved: cw.saved, tab: "closed"})
+		return
+	}
+	r.arm("settle", r.l.times.settle, func() { r.closeFinish(closeResult{tab: "closed"}) })
+}
+
+// closeEnd: the request ended while a close waited.
+func (r *linkReq) closeEnd(err *AgentErr) {
+	if cw := r.closeW; cw != nil && !cw.over {
+		if cw.have {
+			r.closeFinish(closeResult{saved: cw.saved, tab: "closed"})
+		} else {
+			r.closeFinish(closeResult{err: err})
+		}
+	}
 }

@@ -406,6 +406,9 @@ func (r *linkReq) roomLost(s *roomSock, code int) {
 	case ended:
 		// The room let this side go and fromRoom said why; a close without that reason is a broken room.
 		r.finish(agentErr("link_ended", "the phone's room ended the request: call connect_phone again with the link"))
+	case !wasUp && rs.token == "" && code == roomNoRoom && r.closeOK != nil:
+		// An opened phone's tab has not opened the room yet.
+		r.roomArm(r.l.times.retry, r.roomDial)
 	case !wasUp && rs.token == "":
 		r.finish(firstRefusal(code))
 	default:

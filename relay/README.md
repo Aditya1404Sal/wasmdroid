@@ -33,6 +33,13 @@ irm https://wasmdroid.dev/relay.ps1 | iex             # Windows (PowerShell 5.1 
   adb client per phone at a time; a phone another tab holds, or a port in use, is answered busy. At most 1 MiB per
   connection goes to the tab before the tab confirms it has passed those bytes on to the phone. An adb client that
   leaves 1 MiB of the phone's bytes unread for 5 seconds, or 16 MiB at all, is closed.
+- AI agent: `-agent-open` (or `WASMDROID_AGENT=open` for relay.sh and relay.ps1) lets an AI agent on this computer
+  open phones in new tabs of your default browser (`WASMDROID_BROWSER` names another: an app name on macOS, or a
+  program that takes the address). The relay writes `agent-<port>.token` (32 random bytes in hex, mode 0600) into its
+  folder at its start and removes it at its end; the agent's program (`wasmdroid-relay mcp`, set up by agent.sh or
+  agent.ps1) needs it for `/agent/open` (no Origin header, Host 127.0.0.1, `Authorization: Bearer`). Each tab it opens
+  checks in on `/agent/` (protocol `wasmdroid-agent.1`, from the page's origin only) with a single-use id that lives
+  two minutes. The relay writes nothing else to disk.
 - `build.sh`: the build of the six programs the scripts fetch, and their `SHA256SUMS`.
 - `scripts.test.mjs`: the scripts' checks (Node, no dependencies); `go test ./...`: the program's.
 
