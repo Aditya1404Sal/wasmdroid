@@ -68,7 +68,7 @@ type Link struct {
 	times  linkTimes                   // zero: linkDefaults
 	tune   func(*webrtc.SettingEngine) // pion's settings (tests: loopback only)
 	refuse func(netip.Addr) bool       // the phone's internet: nil is defaultRefuse
-	drop   func(Phone)                 // a phone whose link ended (the server's Phones.Drop)
+	drop   func(Phone, *AgentErr)      // a phone whose link ended, with the end its handle answers (the server's Phones.Drop)
 	once   sync.Once
 	kit    peerKit
 
@@ -157,7 +157,7 @@ func (l *Link) request(k keys, who string, kit *peerKit, closeOK func(context.Co
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if r := l.reqs[k.room]; r != nil {
-		if !r.stale(l.now()) {
+		if !r.stale(l.now()) && !r.endedHeld() {
 			return r
 		}
 		delete(l.reqs, k.room)
@@ -318,6 +318,13 @@ func (r *linkReq) stale(now time.Time) bool {
 	return r.st == "ended" && now.Sub(r.endedAt) > r.l.times.keep
 }
 
+// endedHeld: the request ended after it held a phone, whose calls and handle told the end; connect_phone joins anew.
+func (r *linkReq) endedHeld() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.st == "ended" && r.phone != nil
+}
+
 // setState changes the state the connect_phone calls see.
 func (r *linkReq) setState(st string) {
 	r.mu.Lock()
@@ -453,8 +460,13 @@ func (r *linkReq) finish(err *AgentErr) {
 	r.mu.Unlock()
 	close(r.finished)
 	r.cancel()
+	// A linked phone's handle answers its end until the AI connects again; an opened phone's tab is gone (no_phone).
 	if ph != nil && r.l.drop != nil {
-		r.l.drop(ph)
+		var end *AgentErr
+		if r.closeOK == nil {
+			end = err
+		}
+		r.l.drop(ph, end)
 	}
 }
 

@@ -59,6 +59,7 @@ type heldPhone struct {
 	handle string
 	ph     Phone
 	turn   chan struct{} // full while a call runs on the phone
+	ended  *AgentErr     // guarded by Phones.mu: the link's end, which the handle answers until it is taken or closed
 }
 
 // answer is what a phone gave: a tool's data and picture, or its error.
@@ -69,35 +70,65 @@ type answer struct {
 }
 
 // Add holds ph as <name>@<android>, or with ~2, ~3 when this program holds a phone of that handle already. A phone it
-// holds keeps its handle.
+// holds keeps its handle; an ended phone's handle goes to the new one.
 func (p *Phones) Add(ph Phone) string {
 	r := ph.Row()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, h := range p.held {
-		if h.ph == ph {
+		if h.ph == ph && h.ended == nil {
 			return h.handle
 		}
 	}
 	base := r.Name + "@" + r.Android
 	handle := base
-	for n := 2; p.find(handle) != nil; n++ {
+	for n := 2; ; n++ {
+		h := p.find(handle)
+		if h == nil {
+			break
+		}
+		if h.ended != nil {
+			p.remove(h)
+			break
+		}
 		handle = base + "~" + strconv.Itoa(n)
 	}
 	p.held = append(p.held, &heldPhone{handle: handle, ph: ph, turn: make(chan struct{}, 1)})
 	return handle
 }
 
-// Drop lets go of ph without a call, as when its link ended: its handle answers no_phone.
-func (p *Phones) Drop(ph Phone) {
+// Drop lets go of ph without a call, as when its link ended. With end, its handle answers end until a new phone takes
+// the handle or close_phone forgets it; without, it answers no_phone.
+func (p *Phones) Drop(ph Phone, end *AgentErr) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for i, h := range p.held {
+	for _, h := range p.held {
 		if h.ph == ph {
+			if end != nil {
+				h.ended = end
+			} else {
+				p.remove(h)
+			}
+			return
+		}
+	}
+}
+
+// remove needs p.mu.
+func (p *Phones) remove(h *heldPhone) {
+	for i, x := range p.held {
+		if x == h {
 			p.held = append(p.held[:i:i], p.held[i+1:]...)
 			return
 		}
 	}
+}
+
+// endOf is a held phone's end, nil while it holds.
+func (p *Phones) endOf(h *heldPhone) *AgentErr {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return h.ended
 }
 
 // heldRow is a held phone's row with its handle.
@@ -113,7 +144,9 @@ func (p *Phones) Rows() []heldRow {
 	p.mu.Unlock()
 	rows := make([]heldRow, 0, len(held))
 	for _, h := range held {
-		rows = append(rows, heldRow{h.handle, h.ph.Row()})
+		if p.endOf(h) == nil {
+			rows = append(rows, heldRow{h.handle, h.ph.Row()})
+		}
 	}
 	return rows
 }
@@ -127,12 +160,20 @@ func (p *Phones) Call(ctx context.Context, handle, tool string, args json.RawMes
 	return a.data, a.image, a.err
 }
 
-// Close is close_phone in the phone's queue; once the phone closed, its handle answers no_phone.
+// Close is close_phone in the phone's queue; once the phone closed, its handle answers no_phone. An ended phone's
+// handle is forgotten, and its tab was the person's.
 func (p *Phones) Close(ctx context.Context, handle string, save bool) (json.RawMessage, *AgentErr) {
+	p.mu.Lock()
+	if h := p.find(handle); h != nil && h.ended != nil {
+		p.remove(h)
+		p.mu.Unlock()
+		return json.RawMessage(`{"saved":false,"tab":"kept"}`), nil
+	}
+	p.mu.Unlock()
 	a := p.run(ctx, handle, func(ctx context.Context, ph Phone) answer {
 		data, err := ph.Close(ctx, save)
 		if err == nil {
-			p.Drop(ph)
+			p.Drop(ph, nil)
 		}
 		return answer{data: data, err: err}
 	})
@@ -145,6 +186,9 @@ func (p *Phones) run(ctx context.Context, handle string, f func(context.Context,
 	h := p.lookup(handle)
 	if h == nil {
 		return answer{err: noPhone(handle)}
+	}
+	if end := p.endOf(h); end != nil {
+		return answer{err: end}
 	}
 	limit := p.limit
 	if limit <= 0 {
@@ -161,6 +205,10 @@ func (p *Phones) run(ctx context.Context, handle string, f func(context.Context,
 	if p.lookup(handle) != h {
 		<-h.turn
 		return answer{err: noPhone(handle)}
+	}
+	if end := p.endOf(h); end != nil {
+		<-h.turn
+		return answer{err: end}
 	}
 	done := make(chan answer, 1)
 	go func() {

@@ -431,6 +431,15 @@ func (p *testPage) drop() {
 	p.makeOffer()
 }
 
+// stopLink is the person's Stop: bye stop on ctl and in the room, and the link stays off (no new room).
+func (p *testPage) stopLink() {
+	p.mu.Lock()
+	p.closing = true
+	p.mu.Unlock()
+	p.ctlSend(byeMsg{"bye", "stop"})
+	p.say(map[string]any{"t": "bye", "why": "stop"})
+}
+
 func (p *testPage) ctlSend(m any) {
 	p.mu.Lock()
 	c := p.ch["ctl"]
@@ -960,6 +969,57 @@ func TestLinkByeAtTheEndOfStdin(t *testing.T) {
 	_ = waiting
 	if len(s.Phones.Rows()) != 0 {
 		t.Errorf("rows %v", s.Phones.Rows())
+	}
+}
+
+// After the person's Stop the phone's handle answers link_ended with Stop's text until the AI connects again, and the
+// next connect_phone joins the room at once instead of repeating the end.
+func TestLinkStopAnswersItsEndUntilConnectedAgain(t *testing.T) {
+	rm := newTestRoom(t)
+	pg := newTestPage(t, rm, testSecret)
+	pg.autoAccept = true
+	l := testLink(rm)
+	s := &Server{Phones: &Phones{}, Link: l}
+	l.drop = s.Phones.Drop
+	c := newClient(t, s)
+	c.initialize("2025-06-18", "Test Agent")
+	link := linkOf(rm, testSecret)
+	c.tool(1, "connect_phone", map[string]any{"link": link})
+	if sc := c.tool(2, "connect_phone", map[string]any{"link": link})["structuredContent"].(map[string]any); sc["phone"] != "shopping@17" {
+		t.Fatalf("%v", sc)
+	}
+	pg.stopLink()
+	id := 3
+	within(t, 5*time.Second, "the link ended", func() bool {
+		id++
+		return asJSON(c.tool(id, "list_phones", nil)["structuredContent"].(map[string]any)["phones"]) == "[]"
+	})
+	for range 2 {
+		id++
+		r := c.tool(id, "snapshot", map[string]any{"phone": "shopping@17"})
+		if r["isError"] != true || !strings.HasPrefix(text(r, 0), "link_ended: the person pressed Stop") {
+			t.Errorf("a call after Stop: %v", r)
+		}
+	}
+	// The next connect_phone joins (the link is off, so the room is gone): no second answer of the old end.
+	id++
+	r := c.tool(id, "connect_phone", map[string]any{"link": link})
+	if r["isError"] != true || !strings.HasPrefix(text(r, 0), "link_ended: the phone's link is not on") || rm.agentConnects() != 2 {
+		t.Errorf("connect after Stop: %v, %d joins", r, rm.agentConnects())
+	}
+	// The person turns the link on again: the phone of the same name takes the same handle.
+	const again = "b3RoZXIgdGVzdCBzZWNyZQ"
+	pg2 := newTestPage(t, rm, again)
+	pg2.autoAccept = true
+	id++
+	c.tool(id, "connect_phone", map[string]any{"link": linkOf(rm, again)})
+	id++
+	if sc := c.tool(id, "connect_phone", map[string]any{"link": linkOf(rm, again)})["structuredContent"].(map[string]any); sc["phone"] != "shopping@17" {
+		t.Fatalf("connect again: %v", sc)
+	}
+	id++
+	if r := c.tool(id, "snapshot", map[string]any{"phone": "shopping@17"}); r["isError"] != nil {
+		t.Errorf("a call on the new link: %v", r)
 	}
 }
 

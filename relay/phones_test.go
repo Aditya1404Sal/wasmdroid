@@ -107,7 +107,7 @@ func TestPhonesHandles(t *testing.T) {
 	if _, _, err := p.Call(ctx, "shopping@17~3", "snapshot", nil, nil); err != nil {
 		t.Errorf("after a refused close: %+v", err)
 	}
-	p.Drop(c)
+	p.Drop(c, nil)
 	if _, _, err := p.Call(ctx, "shopping@17~3", "snapshot", nil, nil); err == nil || err.Code != "no_phone" {
 		t.Errorf("dropped: %+v", err)
 	}
@@ -116,6 +116,58 @@ func TestPhonesHandles(t *testing.T) {
 	}
 	if got := strings.Join(handles(p), " "); got != "shopping@17 shopping@16 shopping@17~2" {
 		t.Errorf("rows %s", got)
+	}
+}
+
+// A phone whose link ended keeps its handle, which answers that end until a new phone takes the handle or close_phone
+// forgets it; list_phones leaves it out.
+func TestPhonesEndedHandleAnswersItsEnd(t *testing.T) {
+	ctx := context.Background()
+	p := &Phones{}
+	a, b := newPhone("shopping", "17"), newPhone("shopping", "17")
+	if h := p.Add(a); h != "shopping@17" {
+		t.Fatalf("Add %q", h)
+	}
+	if h := p.Add(b); h != "shopping@17~2" {
+		t.Fatalf("Add %q", h)
+	}
+	end := agentErr("link_ended", "the person pressed Stop")
+	p.Drop(a, end)
+	for range 2 {
+		if _, _, err := p.Call(ctx, "shopping@17", "snapshot", nil, nil); err != end {
+			t.Errorf("a call after the end: %+v", err)
+		}
+	}
+	if len(a.calls()) != 0 {
+		t.Errorf("the ended phone was called")
+	}
+	if got := strings.Join(handles(p), " "); got != "shopping@17~2" {
+		t.Errorf("rows %s", got)
+	}
+	// The next phone of that name takes the handle.
+	c := newPhone("shopping", "17")
+	if h := p.Add(c); h != "shopping@17" {
+		t.Errorf("a new phone: %q", h)
+	}
+	if _, _, err := p.Call(ctx, "shopping@17", "snapshot", nil, nil); err != nil || len(c.calls()) != 1 {
+		t.Errorf("the new phone's call: %+v", err)
+	}
+	// close_phone of an ended handle forgets it; the phone is not asked.
+	b.close = func(context.Context, bool) (json.RawMessage, *AgentErr) {
+		t.Errorf("an ended phone was closed")
+		return nil, nil
+	}
+	p.Drop(b, end)
+	if data, err := p.Close(ctx, "shopping@17~2", true); err != nil || string(data) != `{"saved":false,"tab":"kept"}` {
+		t.Errorf("close: %s %+v", data, err)
+	}
+	if _, _, err := p.Call(ctx, "shopping@17~2", "snapshot", nil, nil); err == nil || err.Code != "no_phone" {
+		t.Errorf("after close: %+v", err)
+	}
+	// Without an end the handle goes at once.
+	p.Drop(c, nil)
+	if _, _, err := p.Call(ctx, "shopping@17", "snapshot", nil, nil); err == nil || err.Code != "no_phone" {
+		t.Errorf("dropped: %+v", err)
 	}
 }
 
