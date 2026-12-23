@@ -193,10 +193,13 @@ func TestOpenPhoneReady(t *testing.T) {
 	if got, err := callOn(ph, "snapshot"); err != nil || got != `{"tool":"snapshot"}` {
 		t.Errorf("a call: %s %v", got, err)
 	}
-	// open_phone of the same name gives the phone it holds.
+	// open_phone of the same name gives the phone it holds, with its own continued; fresh with that name is name_taken.
 	d2, ph2, err2 := ch.open(map[string]any{"name": "Shopping"})
-	if ph2 != ph || err2 != nil {
+	if ph2 != ph || err2 != nil || !strings.Contains(string(d2), `"continued":false`) {
 		t.Errorf("again %s %v %v", d2, ph2, err2)
+	}
+	if d3, ph3, err3 := ch.open(map[string]any{"name": "shopping", "fresh": true}); ph3 != nil || code(err3) != "name_taken" {
+		t.Errorf("fresh %s %v %v", d3, ph3, err3)
 	}
 	if n := len(ch.rig.runs()); n != 1 {
 		t.Errorf("%d tabs", n)

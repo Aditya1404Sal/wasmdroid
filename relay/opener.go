@@ -57,7 +57,13 @@ type Opened struct {
 	times   openTimes
 	mu      sync.Mutex
 	pending []*pendingOpen // guarded by mu
-	held    []*linkReq     // guarded by mu: the phones that were ready
+	held    []openedPhone  // guarded by mu: the phones that were ready
+}
+
+// openedPhone is a phone this program opened that was ready, and whether it continued a saved phone.
+type openedPhone struct {
+	r         *linkReq
+	continued bool
 }
 
 // pendingOpen is one open_phone from the first call until its phone is ready or the open failed.
@@ -217,10 +223,13 @@ func (o *Opened) Open(ctx context.Context, args json.RawMessage, progress func(s
 
 	o.mu.Lock()
 	live := o.prune()
-	for _, r := range live {
-		if f := r.phoneFacts(); key != "" && strings.ToLower(f.Name) == key {
+	for _, h := range live {
+		if f := h.r.phoneFacts(); key != "" && strings.ToLower(f.Name) == key {
 			o.mu.Unlock()
-			return readyData(f.Name, true), r.phoneOf(), nil
+			if a.Fresh {
+				return nil, nil, busyErr("name_taken", "")
+			}
+			return readyData(f.Name, h.continued), h.r.phoneOf(), nil
 		}
 	}
 	p := o.find(key)
@@ -238,18 +247,14 @@ func (o *Opened) Open(ctx context.Context, args json.RawMessage, progress func(s
 }
 
 // prune drops the held phones whose link ended and gives the rest; it needs o.mu.
-func (o *Opened) prune() []*linkReq {
-	o.held = slicesDeleteEnded(o.held)
-	return o.held
-}
-
-func slicesDeleteEnded(l []*linkReq) []*linkReq {
-	out := l[:0:0]
-	for _, r := range l {
-		if !closedChan(r.finished) {
-			out = append(out, r)
+func (o *Opened) prune() []openedPhone {
+	out := o.held[:0:0]
+	for _, h := range o.held {
+		if !closedChan(h.r.finished) {
+			out = append(out, h)
 		}
 	}
+	o.held = out
 	return out
 }
 
@@ -340,8 +345,11 @@ func (o *Opened) run(p *pendingOpen, req openReq) {
 		p.fail(notRun(r, name, err))
 		return
 	}
+	p.mu.Lock()
+	cont := p.continued
+	p.mu.Unlock()
 	o.mu.Lock()
-	o.held = append(o.held, r)
+	o.held = append(o.held, openedPhone{r, cont})
 	o.mu.Unlock()
 	o.remove(p)
 	p.update(func() { p.ph = ph })
