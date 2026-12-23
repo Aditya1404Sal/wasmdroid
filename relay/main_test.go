@@ -4,12 +4,17 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -230,4 +235,177 @@ func TestAdbPortFlag(t *testing.T) {
 			t.Errorf("a phone listens on %v", ln.Addr())
 		}
 	}
+}
+
+// mcp's flags: -origin and -relay-port, else WASMDROID_RELAY_PORT, else 6001.
+func TestMainMcpSubcommand(t *testing.T) {
+	env := func(port string) func(string) string {
+		return func(k string) string {
+			if k == "WASMDROID_RELAY_PORT" {
+				return port
+			}
+			return ""
+		}
+	}
+	for _, c := range []struct {
+		args string
+		port string
+		want mcpConfig
+	}{
+		{"", "", mcpConfig{"https://wasmdroid.dev", 6001}},
+		{"-origin http://127.0.0.1:8505 -relay-port 6002", "", mcpConfig{"http://127.0.0.1:8505", 6002}},
+		{"-origin HTTPS://Test.Wasmdroid.dev/", "6003", mcpConfig{"https://test.wasmdroid.dev", 6003}},
+		{"-relay-port 6002", "6003", mcpConfig{"https://wasmdroid.dev", 6002}},
+		{"-relay-port 6002", "not a port", mcpConfig{"https://wasmdroid.dev", 6002}},
+	} {
+		var stderr bytes.Buffer
+		got, err := mcpFlags(strings.Fields(c.args), env(c.port), &stderr)
+		if err != nil || got != c.want || stderr.Len() > 0 {
+			t.Errorf("%q with %q: %+v %v %q", c.args, c.port, got, err, stderr.String())
+		}
+	}
+	for _, c := range []struct{ args, port, says string }{
+		{"-bogus", "", "flag provided but not defined: -bogus"},
+		{"extra", "", "no other arguments"},
+		{"-relay-port 0", "", "give -relay-port a number from 1 to 65535"},
+		{"-relay-port 65536", "", "give -relay-port a number from 1 to 65535"},
+		{"", "x", "give WASMDROID_RELAY_PORT a number from 1 to 65535"},
+		{"", "70000", "give WASMDROID_RELAY_PORT a number from 1 to 65535"},
+	} {
+		var stderr bytes.Buffer
+		if _, err := mcpFlags(strings.Fields(c.args), env(c.port), &stderr); err == nil || !strings.Contains(stderr.String(), c.says) {
+			t.Errorf("%q with %q: %v %q", c.args, c.port, err, stderr.String())
+		}
+	}
+
+	// The program: mcp answers on stdio and exits 0 when stdin ends; a bad flag exits 2.
+	stdin := `{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}` + "\n" +
+		`{"jsonrpc": "2.0", "method": "notifications/initialized"}` + "\n" + `{"jsonrpc": "2.0", "id": 2, "method": "tools/list"}` + "\n"
+	out, stderr, code := runProgram(t, "mcp -origin http://127.0.0.1:8505 -relay-port 6002", stdin, "", nil)
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if code != 0 || stderr != "" || len(lines) != 2 || !strings.Contains(lines[0], `"serverInfo":{"name":"wasmdroid","version":"0.0.3"}`) || !strings.Contains(lines[1], `"name":"ask_person"`) {
+		t.Errorf("mcp: exit status %d, stderr %q, stdout %q", code, stderr, out)
+	}
+	if _, _, code := runProgram(t, "mcp", stdin, "", []string{"WASMDROID_RELAY_PORT=6003"}); code != 0 {
+		t.Errorf("mcp with WASMDROID_RELAY_PORT: exit status %d", code)
+	}
+	for _, args := range []string{"mcp -bogus", "mcp extra", "mcp -port 6002"} {
+		if out, stderr, code := runProgram(t, args, stdin, "", nil); code != 2 || out != "" || stderr == "" {
+			t.Errorf("%s: exit status %d, stdout %q, stderr %q", args, code, out, stderr)
+		}
+	}
+	if _, _, code := runProgram(t, "mcp", "", "", []string{"WASMDROID_RELAY_PORT=x"}); code != 2 {
+		t.Errorf("a bad WASMDROID_RELAY_PORT: exit status %d", code)
+	}
+
+	// Plain flags still start the relay, on a port the system picked.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0])
+	cmd.Env = append(os.Environ(), "WASMDROID_RELAY_ARGS=-port "+strconv.Itoa(port)+" -adb-port 15591")
+	var relayOut syncBuffer
+	cmd.Stdout = &relayOut
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(relayOut.String(), "Your relay runs on this computer."); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			cmd.Process.Kill()
+			t.Fatalf("the relay printed %q", relayOut.String())
+		}
+	}
+	cmd.Process.Signal(os.Interrupt)
+	cmd.Wait()
+	if code := cmd.ProcessState.ExitCode(); code != 130 || !strings.Contains(relayOut.String(), "127.0.0.1:"+strconv.Itoa(port)) {
+		t.Errorf("the relay: exit status %d, %q", code, relayOut.String())
+	}
+}
+
+// mcp writes nothing: its HOME, its working folder and its TMPDIR stay empty through a session.
+func TestMCPWritesNothing(t *testing.T) {
+	home, work, tmp := t.TempDir(), t.TempDir(), t.TempDir()
+	var lines []string
+	for i, m := range []string{
+		`"method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}`,
+		`"method": "tools/list"`, `"method": "ping"`,
+		`"method": "tools/call", "params": {"name": "list_phones", "arguments": {}}`,
+		`"method": "tools/call", "params": {"name": "connect_phone", "arguments": {"link": "https://wasmdroid.dev/ai#ai=AAAAAAAAAAAAAAAAAAAAAA"}}`,
+		`"method": "tools/call", "params": {"name": "screenshot", "arguments": {"phone": "shopping@17"}}`,
+	} {
+		lines = append(lines, fmt.Sprintf(`{"jsonrpc": "2.0", "id": %d, %s}`, i, m))
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe)
+	cmd.Env = append(os.Environ(), "WASMDROID_RELAY_ARGS=mcp", "HOME="+home, "TMPDIR="+tmp, "USERPROFILE="+home)
+	cmd.Dir = work
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(in, strings.Join(lines, "\n")+"\n")
+	// Every answer comes before stdin ends, which would cancel the calls in flight.
+	r := bufio.NewReader(outPipe)
+	ids := map[string]bool{}
+	for len(ids) < len(lines) {
+		l, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatalf("after %d answers: %v", len(ids), err)
+		}
+		var m struct{ ID json.RawMessage }
+		json.Unmarshal([]byte(l), &m)
+		ids[string(m.ID)] = true
+	}
+	in.Close()
+	cmd.Wait()
+	if code := cmd.ProcessState.ExitCode(); code != 0 || stderr.Len() > 0 {
+		t.Errorf("exit status %d, stderr %q", code, stderr.String())
+	}
+	for _, dir := range []string{home, work, tmp} {
+		if names, err := os.ReadDir(dir); err != nil || len(names) != 0 {
+			t.Errorf("%s holds %v (%v)", dir, names, err)
+		}
+	}
+}
+
+// runProgram runs this test binary as the program with args (TestMain), stdin given, in dir (or here); it gives the
+// program's stdout, stderr and exit status.
+func runProgram(t *testing.T, args, stdin, dir string, env []string) (string, string, int) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe)
+	cmd.Env = append(append(os.Environ(), "WASMDROID_RELAY_ARGS="+args), env...)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(stdin)
+	var out, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	err = cmd.Run()
+	if cmd.ProcessState == nil {
+		t.Fatal(err)
+	}
+	return out.String(), stderr.String(), cmd.ProcessState.ExitCode()
 }

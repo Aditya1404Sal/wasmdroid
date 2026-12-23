@@ -9,9 +9,16 @@
 //	wasmdroid-relay [-port 6001] [-adb-port 15555] [-origin https://wasmdroid.dev]
 //
 // Exit status: 128 + the signal's number after Ctrl+C or TERM, 3 when the port is in use, 1 or 2 for other failures.
+//
+// The same program is an AI agent's MCP server on stdio (mcp.go), which its MCP client starts:
+//
+//	wasmdroid-relay mcp [-origin https://wasmdroid.dev] [-relay-port 6001]
+//
+// -relay-port, else WASMDROID_RELAY_PORT, is the port of the relay on this computer. It exits with 0 when stdin ends.
 package main
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"flag"
@@ -55,6 +62,9 @@ const (
 var licenses string
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		os.Exit(mcpMain(os.Args[2:]))
+	}
 	port := flag.Int("port", defaultPort, "the port on 127.0.0.1 (1 to 65535)")
 	adbPort := flag.Int("adb-port", adbBasePort, "phone 0's adb port on 127.0.0.1; phone n's is this plus 2n")
 	origin := flag.String("origin", defaultOrigin, "the one page origin whose WebSockets it takes")
@@ -98,6 +108,83 @@ func main() {
 	code := run(ln, os.Stdout, newServer(o, *adbPort), *port, sig, lk)
 	restore()
 	os.Exit(code)
+}
+
+// mcpConfig is what `wasmdroid-relay mcp` takes: the site of its links and the port of the relay on this computer.
+type mcpConfig struct {
+	Origin    string
+	RelayPort int
+}
+
+// mcpFlags reads mcp's flags; what is wrong with them goes to stderr.
+func mcpFlags(args []string, getenv func(string) string, stderr io.Writer) (mcpConfig, error) {
+	fs := flag.NewFlagSet("wasmdroid-relay mcp", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	origin := fs.String("origin", defaultOrigin, "the site whose links connect_phone takes")
+	port := fs.Int("relay-port", defaultPort, "the port of the relay on this computer (else WASMDROID_RELAY_PORT)")
+	if err := fs.Parse(args); err != nil {
+		return mcpConfig{}, err
+	}
+	bad := func(why string) (mcpConfig, error) {
+		fmt.Fprintf(stderr, "wasmdroid-relay mcp: %s.\n", why)
+		return mcpConfig{}, errors.New(why)
+	}
+	if fs.NArg() > 0 {
+		return bad("it takes -origin and -relay-port only, and no other arguments")
+	}
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "relay-port" })
+	if env := getenv("WASMDROID_RELAY_PORT"); !given && env != "" {
+		n, err := strconv.Atoi(env)
+		if err != nil || n < 1 || n > 65535 {
+			return bad("give WASMDROID_RELAY_PORT a number from 1 to 65535")
+		}
+		*port = n
+	}
+	if *port < 1 || *port > 65535 {
+		return bad("give -relay-port a number from 1 to 65535")
+	}
+	return mcpConfig{Origin: normalizeOrigin(*origin), RelayPort: *port}, nil
+}
+
+// newMCPServer is the server mcp runs; c names the site of its links and the relay on this computer.
+func newMCPServer(c mcpConfig) *Server {
+	return &Server{Phones: &Phones{}, Now: time.Now}
+}
+
+// mcpMain runs the MCP server on stdio until stdin ends or a signal comes; it returns the exit status.
+func mcpMain(args []string) int {
+	c, err := mcpFlags(args, os.Getenv, os.Stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if err != nil {
+		return 2
+	}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, cancel := context.WithCancel(context.Background())
+	caught := make(chan os.Signal, 1)
+	go func() {
+		s := <-sig
+		caught <- s
+		cancel()
+	}()
+	err = newMCPServer(c).Serve(ctx, os.Stdin, os.Stdout)
+	cancel()
+	select {
+	case s := <-caught:
+		if n, ok := s.(syscall.Signal); ok {
+			return 128 + int(n)
+		}
+		return 1
+	default:
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "wasmdroid-relay mcp: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 // server sends /adb/ to adb and every other path to the Wisp relay.
