@@ -404,6 +404,6 @@ test("agent.sh, agent.ps1, relay.sh and relay.ps1 carry the same SUMS", () => {
 	assert.equal(one(AGENT_PS1, /^\t\$From = '([^']*)'$/m, "$From"), "https://wasmdroid.dev/relay");
 });
 
-test("agent-open.json is W12's bytes", { skip: !existsSync(path.join(WEB_TEST, "agent-open.json")) && `no ${WEB_TEST}/agent-open.json yet (set UNKERNEL_DIR)` }, () => {
+test("agent-open.json is the unkernel tree's bytes", { skip: !existsSync(path.join(WEB_TEST, "agent-open.json")) && `no ${WEB_TEST}/agent-open.json yet (set UNKERNEL_DIR)` }, () => {
 	assert.ok(readFileSync(path.join(HERE, "testdata", "agent-open.json")).equals(readFileSync(path.join(WEB_TEST, "agent-open.json"))), "relay/testdata/agent-open.json differs from the page's");
 });

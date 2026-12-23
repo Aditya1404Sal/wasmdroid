@@ -6,7 +6,7 @@
 # SHA-256 and keeps it under the fixed name ~/.wasmdroid-relay/wasmdroid-relay. Your AI client starts that program as
 # its MCP server (`wasmdroid-relay mcp`), which lets the agent drive a phone that you give it a link to. If the
 # `claude` command is on your PATH, it adds the server to Claude Code; for any other client it prints the command.
-# It does not start the relay and writes nothing outside its folder.
+# It does not start the relay, and it writes nothing outside its folder but Claude Code's own entry (when it adds one).
 #
 #   curl -fsSL https://wasmdroid.dev/agent.sh | sh
 #

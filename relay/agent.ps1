@@ -5,7 +5,7 @@
 # and keeps a copy under the fixed name ~\.wasmdroid-relay\wasmdroid-relay.exe. Your AI client starts that program as
 # its MCP server (`wasmdroid-relay.exe mcp`), which lets the agent drive a phone that you give it a link to. If the
 # `claude` command is on your PATH, it adds the server to Claude Code; for any other client it prints the command.
-# It does not start the relay and writes nothing outside its folder.
+# It does not start the relay, and it writes nothing outside its folder but Claude Code's own entry (when it adds one).
 #
 #   irm https://wasmdroid.dev/agent.ps1 | iex
 #
@@ -86,7 +86,7 @@ a0c07aff1a347c35f9ebd729e6590c06a48d7c18f735d459808b37b73513e3fd  wasmdroid-rela
 	$Fixed = Join-Path $Dir 'wasmdroid-relay.exe'
 	try { Copy-Item -LiteralPath $Relay -Destination $Fixed -Force -ErrorAction Stop } catch { }
 	if ((Get-Sha256 $Fixed) -ne $Sum) {
-		Write-Host "Could not make $Fixed from the program: stop a relay that runs from it, then run this again."
+		Write-Host "Could not make $Fixed from the program: stop a relay or AI client that runs from it, then run this again."
 		return
 	}
 	Write-Host "The program is $Fixed (checked: its SHA-256 is the one this script names)."
