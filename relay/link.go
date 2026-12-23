@@ -5,8 +5,8 @@ package main
 
 // The Linker. connect_phone joins a link's room as the agent (the share's get side, ported from share.ts): the
 // commitment, the MAC'd hello with the client's name, the two words; the page's offer checked and answered without
-// addresses; candidates only after the person's Accept. Then the page's three data channels (ctl, net and file): calls
-// on ctl (a tick every tickEvery while one is in flight), install_app's file on file. One request per link:
+// addresses; candidates only after the person's Accept. Then the page's three data channels: calls on ctl (a tick every
+// tickEvery while one is in flight), install_app's file on file, the phone's internet on net. One request per link:
 // connect_phone again with the same link waits on it, and a link this program holds answers its phone at once. Each
 // request runs on one goroutine, its loop; the room's and pion's events post to it.
 
@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -60,11 +61,12 @@ type Link struct {
 	Dial func(ctx context.Context, url string) (*websocket.Conn, error)
 	Now  func() time.Time // nil is time.Now
 
-	times linkTimes                   // zero: linkDefaults
-	tune  func(*webrtc.SettingEngine) // pion's settings (tests: loopback only)
-	drop  func(Phone)                 // a phone whose link ended (the server's Phones.Drop)
-	once  sync.Once
-	kit   peerKit
+	times  linkTimes                   // zero: linkDefaults
+	tune   func(*webrtc.SettingEngine) // pion's settings (tests: loopback only)
+	refuse func(netip.Addr) bool       // the phone's internet: nil is defaultRefuse
+	drop   func(Phone)                 // a phone whose link ended (the server's Phones.Drop)
+	once   sync.Once
+	kit    peerKit
 
 	mu   sync.Mutex
 	reqs map[string]*linkReq // guarded by mu, by room id
@@ -198,8 +200,10 @@ type linkReq struct {
 	told         int
 	ch           map[string]*webrtc.DataChannel
 	opened       map[string]bool
-	open         bool                // the three channels are open
-	live         bool                // the page's phone came on these channels: calls may go
+	open         bool // the three channels are open
+	live         bool // the page's phone came on these channels: calls may go
+	pipe         *netPipe
+	wisp         *netCarrier
 	calls        map[int64]*linkCall // sent, waiting for their results
 	queued       []*linkCall         // waiting for the channels
 	nextCall     int64
@@ -700,19 +704,26 @@ func (r *linkReq) peerState(g int, s webrtc.PeerConnectionState) {
 // attach takes one of the page's channels (on pion's goroutine, so no message is missed).
 func (r *linkReq) attach(g int, dc *webrtc.DataChannel) {
 	label := dc.Label()
-	if label != "net" {
+	var pipe *netPipe
+	if label == "net" {
+		pipe = newNetPipe(dc)
+		dc.OnMessage(func(m webrtc.DataChannelMessage) { pipe.take(m.Data) })
+	} else {
 		dc.OnMessage(func(m webrtc.DataChannelMessage) { r.do(func() { r.chMsg(g, label, m) }) })
 	}
 	dc.OnOpen(func() { r.do(func() { r.chOpen(g, label) }) })
 	dc.OnClose(func() { r.do(func() { r.lost(g) }) })
-	if !r.do(func() { r.chNew(g, label, dc) }) {
+	if !r.do(func() { r.chNew(g, label, dc, pipe) }) {
 		dc.Close()
 	}
 }
 
-func (r *linkReq) chNew(g int, label string, dc *webrtc.DataChannel) {
+func (r *linkReq) chNew(g int, label string, dc *webrtc.DataChannel, pipe *netPipe) {
 	if g != r.gen || r.ended || (label != "ctl" && label != "net" && label != "file") || r.ch[label] != nil {
 		dc.Close()
+		if pipe != nil {
+			pipe.close()
+		}
 		return
 	}
 	// A channel before Accept came from no path this side gave.
@@ -721,6 +732,9 @@ func (r *linkReq) chNew(g int, label string, dc *webrtc.DataChannel) {
 		return
 	}
 	r.ch[label] = dc
+	if pipe != nil {
+		r.pipe = pipe
+	}
 }
 
 func (r *linkReq) chOpen(g int, label string) {
@@ -779,6 +793,13 @@ func (r *linkReq) chMsg(g int, label string, m webrtc.DataChannelMessage) {
 			r.ctl(numMsg{"pong", msg.N})
 		} else if msg.N == r.pingN {
 			r.disarm("gone")
+		}
+	case bareMsg:
+		switch msg.T {
+		case "net-open":
+			r.netOpen()
+		case "net-close":
+			r.netClose()
 		}
 	case byeMsg:
 		r.pageBye(msg.Why)
@@ -846,6 +867,14 @@ func (r *linkReq) closePeer() {
 		go pc.Close()
 	}
 	r.ch, r.opened, r.open, r.live, r.img = map[string]*webrtc.DataChannel{}, map[string]bool{}, false, false, nil
+	if r.wisp != nil {
+		r.wisp.Close()
+		r.wisp = nil
+	}
+	if r.pipe != nil {
+		r.pipe.close()
+		r.pipe = nil
+	}
 	r.disarm("gone")
 	r.disarm("unstable")
 	r.stopTicks()
@@ -855,6 +884,34 @@ func (r *linkReq) closePeer() {
 func (r *linkReq) ctl(m any) {
 	if c := r.ch["ctl"]; c != nil && r.open {
 		c.SendText(string(encodeWire(m)))
+	}
+}
+
+// netOpen starts a fresh Wisp session on net (the page's worker opened its transport); the one before ends.
+func (r *linkReq) netOpen() {
+	if r.pipe == nil {
+		return
+	}
+	r.netClose()
+	r.pipe.drain()
+	c := r.pipe.session()
+	r.wisp = c
+	go func() {
+		serveWisp(r.ctx, c, r.l.refuse)
+		// A session that ended by itself, not by net-close or another net-open, tells the page.
+		r.do(func() {
+			if r.wisp == c {
+				r.wisp = nil
+				r.ctl(bareMsg{"net-closed"})
+			}
+		})
+	}()
+}
+
+func (r *linkReq) netClose() {
+	if c := r.wisp; c != nil {
+		r.wisp = nil
+		c.Close()
 	}
 }
 

@@ -75,20 +75,50 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	c.SetReadLimit(maxMessage)
-	refuse := r.Refuse
+	serveWisp(context.Background(), wsCarrier{c}, r.Refuse)
+}
+
+// carrier carries one Wisp session's packets, one a message: the relay's WebSocket, or a link's `net` channel.
+type carrier interface {
+	Read(ctx context.Context) ([]byte, error)
+	Write(ctx context.Context, p []byte) error
+	Close() error
+}
+
+// serveWisp serves one Wisp session over c until c ends, then closes every stream and c. refuse reports an address
+// that may not be reached; nil is defaultRefuse.
+func serveWisp(ctx context.Context, c carrier, refuse func(netip.Addr) bool) {
 	if refuse == nil {
 		refuse = defaultRefuse
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(ctx)
 	s := &session{c: c, ctx: ctx, streams: map[uint32]*stream{}, dialer: &net.Dialer{Timeout: dialTimeout, Control: control(refuse)}}
 	s.run()
 	cancel()
 	s.closeAll()
-	c.CloseNow()
+	c.Close()
 }
 
+// wsCarrier is the relay's WebSocket: binary messages only (a text one is skipped).
+type wsCarrier struct{ c *websocket.Conn }
+
+func (w wsCarrier) Read(ctx context.Context) ([]byte, error) {
+	for {
+		typ, m, err := w.c.Read(ctx)
+		if err != nil || typ == websocket.MessageBinary {
+			return m, err
+		}
+	}
+}
+
+func (w wsCarrier) Write(ctx context.Context, p []byte) error {
+	return w.c.Write(ctx, websocket.MessageBinary, p)
+}
+
+func (w wsCarrier) Close() error { return w.c.CloseNow() }
+
 type session struct {
-	c      *websocket.Conn
+	c      carrier
 	ctx    context.Context
 	dialer *net.Dialer
 	mu     sync.Mutex
@@ -122,7 +152,7 @@ func continuePacket(id uint32, remaining int) []byte {
 }
 
 func (s *session) send(b []byte) error {
-	return s.c.Write(s.ctx, websocket.MessageBinary, b)
+	return s.c.Write(s.ctx, b)
 }
 
 func (s *session) run() {
@@ -130,11 +160,11 @@ func (s *session) run() {
 		return
 	}
 	for {
-		typ, m, err := s.c.Read(s.ctx)
+		m, err := s.c.Read(s.ctx)
 		if err != nil {
 			return
 		}
-		if typ != websocket.MessageBinary || len(m) < 5 {
+		if len(m) < 5 {
 			continue
 		}
 		id := binary.LittleEndian.Uint32(m[1:5])
