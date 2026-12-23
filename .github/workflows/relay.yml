@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Aditya Salunkhe
 #
-# The relay's checks: its Go tests, its vet for the three systems it is built for, and the scripts' tests (the page's
-# files are not here, so the checks that read them skip themselves and say so). No secret.
+# The relay's checks: its Go tests, its vet for the three systems it is built for, and the scripts' tests, the .ps1
+# scripts under pwsh too (the page's files are not here, so the checks that read them skip themselves and say so).
+# No secret.
 name: Relay
 
 on:
@@ -48,4 +49,12 @@ jobs:
         run: GOOS=darwin go vet ./...
 
       - name: Scripts
-        run: node --test --test-timeout=180000 relay/scripts.test.mjs
+        run: node --test --test-timeout=180000 --test-skip-pattern="under pwsh" relay/scripts.test.mjs
+
+      # agent.ps1 and relay.ps1 run with pwsh -NoProfile -File against a stub claude.ps1 and a stub site.
+      - name: PowerShell scripts
+        env:
+          RELAY_NEED_PWSH: "1"
+        run: |
+          pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+          node --test --test-timeout=180000 --test-name-pattern="under pwsh" relay/scripts.test.mjs
