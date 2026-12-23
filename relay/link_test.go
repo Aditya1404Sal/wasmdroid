@@ -339,6 +339,9 @@ func (p *testPage) onRoom(m map[string]any) {
 		if pc != nil {
 			pc.Close()
 		}
+		// The page acts on either copy of a bye: a peer that closes can drop the one on ctl.
+		why, _ := m["why"].(string)
+		p.event("bye " + why)
 	case "cand":
 		c, ok := candOf(mustJSON(m["c"]))
 		p.mu.Lock()
