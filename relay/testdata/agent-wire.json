@@ -235,6 +235,7 @@
 		{"name":"Test\u202eAgent","who":"TestAgent"},
 		{"name":"\u2066one\u2069 \u2067two\u2069 \u2068three\u2069","who":"one two three"},
 		{"name":"\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069","who":null},
+		{"name":"Test\u061cAgent \u061c","who":"TestAgent "},
 		{"name":"aaaaaaaaaaaaaaaaaaaa\u2067bbbbbbbbbbbbbbbbbbbb","who":"aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbb"},
 		{"name":"\u202eaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u202c","who":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 		{"name":"a\u200db‐c\u2029d\u202fe\u2065f\u206ag","who":"a\u200db‐c\u2029d\u202fe\u2065f\u206ag"},

@@ -483,7 +483,7 @@ func encodeWire(m any) []byte {
 
 // bidiControls make a name read in another order on the accept card.
 func bidiControl(r rune) bool {
-	return r == 0x200e || r == 0x200f || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069)
+	return r == 0x061c || r == 0x200e || r == 0x200f || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069)
 }
 
 // whoOf is the client's name for the accept card: control characters and bidi controls out, then at most whoMax
