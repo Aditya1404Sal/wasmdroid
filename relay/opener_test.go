@@ -435,6 +435,57 @@ func TestOpenOldRelay(t *testing.T) {
 	}
 }
 
+// The relay stops while it opens the tab (its socket drops after the program's open): tab_waiting when the port still
+// answers (a relay started again), relay_not_running when it refuses; never open_failed.
+func TestOpenRelayGoneDuringTheOpen(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		gone bool // the port refuses after the drop
+		want string
+	}{{"the port answers", false, "tab_waiting"}, {"the port refuses", true, "relay_not_running"}} {
+		t.Run(c.name, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{openProtocol}})
+				if err != nil {
+					return
+				}
+				defer ws.CloseNow()
+				ctx := context.Background()
+				if _, _, err := ws.Read(ctx); err != nil {
+					return
+				}
+				ws.Write(ctx, websocket.MessageText, encodeWire(welcomeMsg{"welcome", relayVersion, true}))
+				if _, _, err := ws.Read(ctx); err != nil {
+					return
+				}
+				if c.gone {
+					ln.Close()
+				}
+			})}
+			go srv.Serve(ln)
+			t.Cleanup(func() { srv.Close() })
+			port := ln.Addr().(*net.TCPAddr).Port
+			dir := t.TempDir()
+			if _, _, err := writeTokenAs(dir, port, strings.Repeat("ab", 32)); err != nil {
+				t.Fatal(err)
+			}
+			op := &Opened{Link: &Link{Origin: testSite, tune: loopbackPion, times: fastTimes}, Port: port, Dir: dir}
+			op.times = openTimes{dial: time.Second, say: time.Second, wait: 5 * time.Second, start: 10 * time.Second}
+			_, ph, aerr := op.Open(context.Background(), openArgs(map[string]any{"name": "shopping"}), nil)
+			if ph != nil || code(aerr) != c.want {
+				t.Fatalf("%v %v", ph, aerr)
+			}
+			if c.want == "tab_waiting" && !strings.Contains(aerr.Text, "the relay stopped while it opened the tab") {
+				t.Errorf("text %q", aerr.Text)
+			}
+		})
+	}
+}
+
 // close_phone of an opened phone: ctl close, then the page's closed and the tab's end.
 func TestClosePhoneOpened(t *testing.T) {
 	for _, c := range []struct {

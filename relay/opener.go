@@ -356,7 +356,7 @@ func (o *Opened) open(ctx context.Context, p *pendingOpen, req openReq) *linkReq
 		return nil
 	}
 	if err := writeOpen(ctx, c, openIn{"open", req}, o.times.get("say")); err != nil {
-		p.fail(relayOld())
+		p.fail(o.relayGone())
 		return nil
 	}
 	m, err := readOpen(ctx, c, o.times.get("start"))
@@ -365,7 +365,7 @@ func (o *Opened) open(ctx context.Context, p *pendingOpen, req openReq) *linkReq
 		if errors.As(err, &ew) {
 			p.fail(relayOld())
 		} else {
-			p.fail(agentErr("open_failed", "the relay did not answer the open: call open_phone again"))
+			p.fail(o.relayGone())
 		}
 		return nil
 	}
@@ -396,6 +396,17 @@ func (o *Opened) open(ctx context.Context, p *pendingOpen, req openReq) *linkReq
 		p.fail(relayOld())
 	}
 	return nil
+}
+
+// relayGone answers an open whose relay socket ended: the relay stopped (its port refuses) or started again, and the
+// tab may be open already.
+func (o *Opened) relayGone() *AgentErr {
+	c, err := (&net.Dialer{Timeout: time.Second}).Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(o.Port)))
+	if err != nil {
+		return relayNotRunning(o.Port)
+	}
+	c.Close()
+	return agentErr("tab_waiting", "the relay stopped while it opened the tab: ask your user to start the relay again and to look at the new tab, then call open_phone again")
 }
 
 func busyErr(why string) *AgentErr {
