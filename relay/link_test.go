@@ -85,6 +85,8 @@ type testPage struct {
 	answer func(c callMsg) (string, []byte, *wireErr)
 	// applyDelay holds the agent's answer this long before it is applied (a starved page).
 	applyDelay time.Duration
+	// fileGate, while open, holds the file channel's reading (a slow link).
+	fileGate chan struct{}
 
 	mu        sync.Mutex
 	sock      *websocket.Conn
@@ -435,6 +437,12 @@ func (p *testPage) newOffer(closeOld bool) {
 	chans["ctl"].OnMessage(func(m webrtc.DataChannelMessage) { p.onCtl(pc, m) })
 	chans["net"].OnMessage(func(m webrtc.DataChannelMessage) { p.netIn <- m.Data })
 	chans["file"].OnMessage(func(m webrtc.DataChannelMessage) {
+		p.mu.Lock()
+		gate := p.fileGate
+		p.mu.Unlock()
+		if gate != nil {
+			<-gate
+		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if m.IsString {

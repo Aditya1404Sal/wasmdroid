@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"sync"
 	"testing"
@@ -109,6 +110,41 @@ func TestFileRefusals(t *testing.T) {
 	}
 	if !bytes.Equal(pg.fileBytes, good) {
 		t.Errorf("%d bytes arrived of %d", len(pg.fileBytes), len(good))
+	}
+}
+
+// A file the link cannot send within the call: the call's answer says how much went and that the link is too slow,
+// before the call's limit.
+func TestFileTooBigForTheCall(t *testing.T) {
+	rm := newTestRoom(t)
+	pg := newTestPage(t, rm, testSecret)
+	pg.autoAccept = true
+	l := testLink(rm)
+	_, ph := connectReady(t, l, pg)
+	gate := make(chan struct{})
+	pg.mu.Lock()
+	pg.fileGate = gate
+	pg.mu.Unlock()
+	t.Cleanup(func() { close(gate) })
+	// The page answers once the file is there, which it never is within the call.
+	pg.setAnswer(func(c callMsg) (string, []byte, *wireErr) {
+		<-gate
+		return `{"installed":true}`, nil, nil
+	})
+	pkg := append([]byte("PK\x03\x04"), make([]byte, 12<<20)...)
+	path := filepath.Join(t.TempDir(), "big.apk")
+	if err := os.WriteFile(path, pkg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := json.Marshal(map[string]string{"path": path})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, _, err := ph.Call(ctx, "install_app", args, nil)
+	if code(err) != "timeout" || !regexp.MustCompile(`^the file did not finish sending within the call \(\d+(\.\d)? of 12\.6 MB sent\): this link is too slow for a file this big$`).MatchString(err.Text) {
+		t.Fatalf("%+v", err)
+	}
+	if ctx.Err() != nil {
+		t.Errorf("answered at the call's limit, not before it")
 	}
 }
 

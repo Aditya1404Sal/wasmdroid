@@ -16,7 +16,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,6 +36,7 @@ type packageFile struct {
 	name   string
 	size   int64
 	sha256 string
+	sent   atomic.Int64 // the bytes handed to the channel
 }
 
 func fileRefused(format string, a ...any) *AgentErr {
@@ -152,6 +155,17 @@ func sendFile(ctx context.Context, ch fileChannel, call int64, p *packageFile) e
 			return err
 		}
 		sent += int64(n)
+		p.sent.Store(sent)
 	}
 	return nil
+}
+
+// tooSlow is install_app's answer when its file was not all sent within the call.
+func (p *packageFile) tooSlow() *AgentErr {
+	return agentErr("timeout", "the file did not finish sending within the call (%s of %s MB sent): this link is too slow for a file this big", megabytes(p.sent.Load()), megabytes(p.size))
+}
+
+// megabytes is n in MB with one decimal at most.
+func megabytes(n int64) string {
+	return strconv.FormatFloat(float64((n+50_000)/100_000)/10, 'f', -1, 64)
 }

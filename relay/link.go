@@ -54,6 +54,9 @@ var linkDefaults = linkTimes{
 	tabRoom:  openIDLife,
 }
 
+// fileMargin: before the call's limit by this, a file not all sent answers that the link is too slow.
+const fileMargin = time.Second
+
 // imageMax: a picture's bytes at most.
 const imageMax = 64 << 20
 
@@ -1178,19 +1181,33 @@ func (p *linkedPhone) Call(ctx context.Context, tool string, args json.RawMessag
 	if !r.do(func() { r.startCall(c) }) {
 		return nil, nil, r.endErr()
 	}
-	select {
-	case a := <-c.done:
-		return a.data, a.image, a.err
-	case <-r.finished:
+	var tooSlow <-chan time.Time
+	if dl, ok := ctx.Deadline(); ok && c.file != nil {
+		t := time.NewTimer(time.Until(dl) - fileMargin)
+		defer t.Stop()
+		tooSlow = t.C
+	}
+	for {
 		select {
 		case a := <-c.done:
 			return a.data, a.image, a.err
-		default:
-			return nil, nil, r.endErr()
+		case <-r.finished:
+			select {
+			case a := <-c.done:
+				return a.data, a.image, a.err
+			default:
+				return nil, nil, r.endErr()
+			}
+		case <-tooSlow:
+			tooSlow = nil
+			if c.file.sent.Load() < c.file.size {
+				r.do(func() { r.cancelCall(c) })
+				return nil, nil, c.file.tooSlow()
+			}
+		case <-ctx.Done():
+			r.do(func() { r.cancelCall(c) })
+			return nil, nil, ended(ctx, "the phone did not answer within 55 s: call again")
 		}
-	case <-ctx.Done():
-		r.do(func() { r.cancelCall(c) })
-		return nil, nil, ended(ctx, "the phone did not answer within 55 s: call again")
 	}
 }
 
