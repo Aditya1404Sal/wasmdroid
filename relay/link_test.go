@@ -80,6 +80,8 @@ type testPage struct {
 	phoneV     int64 // the phone's v; 0 is 1
 	// answer is a call's result: data (a JSON object), a picture, or an error; nil gives {"tool": <tool>}.
 	answer func(c callMsg) (string, []byte, *wireErr)
+	// applyDelay holds the agent's answer this long before it is applied (a starved page).
+	applyDelay time.Duration
 
 	mu        sync.Mutex
 	sock      *websocket.Conn
@@ -92,6 +94,7 @@ type testPage struct {
 	approved  bool // this seat
 	approves  int
 	pc        *webrtc.PeerConnection
+	olds      []*webrtc.PeerConnection // peers a new offer left up
 	offer     string
 	held      *webrtc.SessionDescription
 	local     []webrtc.ICECandidateInit
@@ -155,6 +158,17 @@ func (p *testPage) event(e string) {
 	}
 }
 
+// drain drops the events seen so far, so that the next await waits for a new one.
+func (p *testPage) drain() {
+	for {
+		select {
+		case <-p.events:
+		default:
+			return
+		}
+	}
+}
+
 // await waits for an event, dropping the others before it.
 func (p *testPage) await(want string) {
 	p.t.Helper()
@@ -174,8 +188,11 @@ func (p *testPage) await(want string) {
 func (p *testPage) close() {
 	p.mu.Lock()
 	p.closing = true
-	pc, sock := p.pc, p.sock
+	pc, sock, olds := p.pc, p.sock, p.olds
 	p.mu.Unlock()
+	for _, o := range olds {
+		o.Close()
+	}
 	if pc != nil {
 		pc.Close()
 	}
@@ -332,11 +349,14 @@ func (p *testPage) Refuse() { p.say(map[string]any{"t": "refuse", "why": "not no
 
 func (p *testPage) apply() {
 	p.mu.Lock()
-	held, pc := p.held, p.pc
+	held, pc, delay := p.held, p.pc, p.applyDelay
 	p.held = nil
 	local := p.local
 	p.local = nil
 	p.mu.Unlock()
+	if held != nil {
+		time.Sleep(delay)
+	}
 	if held != nil && pc != nil && !p.noApply {
 		if err := pc.SetRemoteDescription(*held); err != nil {
 			p.t.Errorf("the answer: %v", err)
@@ -348,7 +368,12 @@ func (p *testPage) apply() {
 }
 
 // makeOffer makes a new peer (the same certificate) with the three channels and offers it through the room.
-func (p *testPage) makeOffer() {
+func (p *testPage) makeOffer() { p.newOffer(true) }
+
+// reoffer is a drop that the program has not seen yet: the new offer goes while the old peer is still up.
+func (p *testPage) reoffer() { p.newOffer(false) }
+
+func (p *testPage) newOffer(closeOld bool) {
 	pc, err := p.api.NewPeerConnection(webrtc.Configuration{Certificates: []webrtc.Certificate{p.cert}})
 	if err != nil {
 		p.t.Fatal(err)
@@ -414,6 +439,10 @@ func (p *testPage) makeOffer() {
 	p.mu.Lock()
 	old := p.pc
 	p.pc, p.offer, p.ch, p.open, p.local, p.held = pc, o2, chans, 0, nil, nil
+	if old != nil && !closeOld {
+		p.olds = append(p.olds, old)
+		old = nil
+	}
 	p.mu.Unlock()
 	if old != nil {
 		old.Close()
@@ -845,14 +874,28 @@ func TestLinkSurvivesTheRoomGoing(t *testing.T) {
 // A dropped connection: the page's new offer gets an answer with the same certificate, ready again with no new
 // approve; a call in flight when the link drops for good answers link_lost after lost.
 func TestLinkDropAndNewOffer(t *testing.T) {
+	for _, slow := range []bool{false, true} {
+		t.Run(fmt.Sprintf("slow=%v", slow), func(t *testing.T) { linkDropAndNewOffer(t, slow) })
+	}
+}
+
+func linkDropAndNewOffer(t *testing.T, slow bool) {
 	rm := newTestRoom(t)
 	pg := newTestPage(t, rm, testSecret)
 	pg.autoAccept = true
 	l := testLink(rm)
 	_, ph := connectReady(t, l, pg)
 	fp := pg.agentFp
+	if slow {
+		pg.mu.Lock()
+		pg.applyDelay = 1100 * time.Millisecond
+		pg.mu.Unlock()
+	}
+	// The first peer's events are old: the waits below are for the new peer's.
+	pg.drain()
 	pg.drop()
 	pg.await("phone")
+	within(t, 10*time.Second, "ready on the new peer", func() bool { return ph.Row().State == "ready" && livePhone(ph) })
 	if d, err := call(t, ph, "snapshot"); err != nil {
 		t.Fatalf("after the new offer: %s %v", d, err)
 	}
@@ -866,6 +909,7 @@ func TestLinkDropAndNewOffer(t *testing.T) {
 		return `{}`, nil, nil
 	})
 	defer close(hold)
+	pg.drain()
 	done := make(chan *AgentErr, 1)
 	go func() {
 		_, err := call(t, ph, "snapshot")
@@ -891,6 +935,60 @@ func TestLinkDropAndNewOffer(t *testing.T) {
 		_, _, err := ph.Call(context.Background(), "snapshot", nil, nil)
 		return err != nil && err.Code == "link_lost"
 	})
+}
+
+// The page's new offer comes before the program saw its peer drop: a call sent on the old peer, which the page never
+// answers, answers link_lost after lost instead of holding the phone until its 55 s.
+func TestLinkNewOfferLosesTheOldPeersCalls(t *testing.T) {
+	rm := newTestRoom(t)
+	pg := newTestPage(t, rm, testSecret)
+	pg.autoAccept = true
+	l := testLink(rm)
+	_, ph := connectReady(t, l, pg)
+	hold := make(chan struct{})
+	defer close(hold)
+	pg.setAnswer(func(c callMsg) (string, []byte, *wireErr) {
+		<-hold
+		return `{}`, nil, nil
+	})
+	pg.drain()
+	done := make(chan *AgentErr, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_, _, err := ph.Call(ctx, "snapshot", nil, nil)
+		done <- err
+	}()
+	pg.await("call snapshot")
+	start := time.Now()
+	pg.reoffer()
+	pg.await("phone")
+	select {
+	case err := <-done:
+		if code(err) != "link_lost" {
+			t.Fatalf("%v", err)
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("link_lost after %v", d)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("the call on the old peer had no answer in 8 s")
+	}
+	// The new peer takes calls.
+	pg.setAnswer(nil)
+	if d, err := call(t, ph, "snapshot"); err != nil {
+		t.Errorf("a call on the new peer: %s %v", d, err)
+	}
+}
+
+// livePhone: the program's loop has the page's phone on the current channels, so a call goes out at once.
+func livePhone(ph Phone) bool {
+	r := ph.(*linkedPhone).r
+	live := make(chan bool, 1)
+	if !r.do(func() { live <- r.live }) {
+		return false
+	}
+	return <-live
 }
 
 // A page newer than the program: program_old, and the program says bye old.

@@ -671,6 +671,12 @@ func (r *linkReq) offered(m roomMsg) {
 		}
 		return
 	}
+	// A held phone's calls on the replaced peer get their lost timers, as when the program saw the drop itself.
+	if r.held() {
+		for _, c := range r.calls {
+			r.armCallLost(c)
+		}
+	}
 	r.closePeer()
 	g := r.gen
 	pc, err := r.kit.api.NewPeerConnection(webrtc.Configuration{Certificates: []webrtc.Certificate{r.kit.cert}, ICEServers: iceServers(r.ice)})
