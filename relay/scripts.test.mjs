@@ -231,7 +231,7 @@ test("relay.sh fetches, checks and runs this computer's program, which prints th
 			], `${shell} round ${round}: ${r.err}`);
 			assert.equal(r.code, 130);
 			assert.equal(fetched(stub).length, round === 1 ? 1 : 0, "fetched once");
-			assert.deepEqual(readdirSync(path.join(home, ".wasmdroid-relay")), [hostProgram()]);
+			assert.deepEqual(readdirSync(path.join(home, ".wasmdroid-relay")).sort(), ["wasmdroid-relay", hostProgram()], "the program and the fixed name that links to it");
 			assert.equal(sha256(path.join(home, ".wasmdroid-relay", hostProgram())), one(shSums(), new RegExp(`^([0-9a-f]{64})  ${hostProgram()}$`, "m"), "pin"));
 		}
 		// A program changed in the folder is fetched again before it runs.
