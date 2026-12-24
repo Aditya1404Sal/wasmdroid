@@ -148,13 +148,13 @@ func TestSchemaChecks(t *testing.T) {
 	}
 }
 
-// Left-out arguments take their defaults; open_phone's are 17, lite off and 1080p until the release's own.
+// Left-out arguments take their defaults; open_phone's is 17 alone: its lite and screen depend on the version, so Open decides them.
 func TestSchemaDefaults(t *testing.T) {
 	for _, c := range []struct{ tool, args, want string }{
 		{"screenshot", `{"phone": "a@17"}`, `{"format": "png", "max": 1024, "phone": "a@17"}`},
 		{"screenshot", `{"phone": "a@17", "max": 400, "format": "jpeg"}`, `{"format": "jpeg", "max": 400, "phone": "a@17"}`},
-		{"open_phone", `{}`, `{"android": "17", "fresh": false, "lite": false, "screen": "1080p"}`},
-		{"open_phone", `{"name": "shop", "lite": true}`, `{"android": "17", "fresh": false, "lite": true, "name": "shop", "screen": "1080p"}`},
+		{"open_phone", `{}`, `{"android": "17", "fresh": false}`},
+		{"open_phone", `{"name": "shop", "lite": true}`, `{"android": "17", "fresh": false, "lite": true, "name": "shop"}`},
 		{"connect_phone", `{"link": "l"}`, `{"link": "l", "wait_ms": 45000}`},
 		{"ask_person", `{"phone": "a@17", "kind": "code", "reason": "r"}`, `{"kind": "code", "phone": "a@17", "reason": "r", "wait_ms": 45000}`},
 		{"wait_for", `{"phone": "a@17", "idle": true}`, `{"idle": true, "phone": "a@17", "timeout_ms": 10000}`},

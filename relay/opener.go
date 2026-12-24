@@ -207,13 +207,18 @@ const (
 func (o *Opened) Open(ctx context.Context, args json.RawMessage, progress func(string)) (json.RawMessage, Phone, *AgentErr) {
 	a := struct {
 		Name, Android, Screen string
-		Lite, Fresh           bool
+		Lite                  *bool
+		Fresh                 bool
 	}{Android: "17"}
 	json.Unmarshal(args, &a)
-	// A lite phone with no screen asked is 480p; a full one keeps the default.
+	// Lite is the default on 17 only, at 480p; every other phone is 720p unless a screen is asked.
+	lite := a.Android == "17"
+	if a.Lite != nil {
+		lite = *a.Lite
+	}
 	if a.Screen == "" {
-		a.Screen = "1080p"
-		if a.Lite {
+		a.Screen = "720p"
+		if lite {
 			a.Screen = "480p"
 		}
 	}
@@ -221,17 +226,17 @@ func (o *Opened) Open(ctx context.Context, args json.RawMessage, progress func(s
 	if (a.Name != "" || name != "") && !phoneNameRe.MatchString(name) {
 		return nil, nil, agentErr("bad_target", nameRule)
 	}
-	if a.Lite && a.Android != "17" {
+	if lite && a.Android != "17" {
 		return nil, nil, agentErr("bad_target", liteRule)
 	}
 	screen, ok := screenSizes[a.Screen]
 	if !ok {
 		return nil, nil, agentErr("bad_target", "screen is 1440p, 1080p, 720p or 480p")
 	}
-	if a.Lite && screen != "480" {
+	if lite && screen != "480" {
 		return nil, nil, agentErr("bad_target", liteScreenRule)
 	}
-	req := openReq{V: openV, Name: name, Android: a.Android, Lite: a.Lite, Screen: screen, Fresh: a.Fresh}
+	req := openReq{V: openV, Name: name, Android: a.Android, Lite: lite, Screen: screen, Fresh: a.Fresh}
 	key := strings.ToLower(name)
 
 	o.mu.Lock()

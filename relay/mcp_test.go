@@ -743,7 +743,7 @@ func TestMCPConnectAndOpenHoldTheirPhones(t *testing.T) {
 	if r["structuredContent"].(map[string]any)["phone"] != "shopping@17~2" {
 		t.Errorf("open %v", r)
 	}
-	jsonEqual(t, "open's arguments", []byte(gotArgs), `{"android": "17", "fresh": false, "lite": false, "name": "shopping", "screen": "1080p"}`)
+	jsonEqual(t, "open's arguments", []byte(gotArgs), `{"android": "17", "fresh": false, "name": "shopping"}`)
 	r = c.tool(4, "list_phones", nil)
 	want := `{"open_allowed":true,"phones":[` +
 		`{"android":"17","cpus":4,"lite":false,"name":"shopping","phone":"shopping@17","screen":"1080p","state":"ready","via":"link"},` +

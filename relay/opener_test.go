@@ -503,7 +503,7 @@ func TestOpenPhoneChecksTheName(t *testing.T) {
 }
 
 // A lite phone runs at 480p: lite with another screen is bad_target and opens no tab; lite with no screen asked opens
-// a 480p tab; without lite the default screen stays as it is.
+// a 480p tab; a full phone with no screen asked is 720p.
 func TestOpenPhoneLiteIs480p(t *testing.T) {
 	const liteScreenRule = "a lite phone runs at 480p only: leave screen out or ask for 480p"
 	ch := newChain(t, true)
@@ -522,10 +522,10 @@ func TestOpenPhoneLiteIs480p(t *testing.T) {
 	if url := urls[0][len(urls[0])-1]; !strings.Contains(url, "android=17&new=1&agent=1&screen=480&lite=1&") {
 		t.Errorf("lite with no screen: %s", url)
 	}
-	data, ph, err = ch.open(map[string]any{"name": "big"})
+	data, ph, err = ch.open(map[string]any{"name": "big", "lite": false})
 	ready(t, data, ph, err)
 	urls = ch.rig.runs()
-	if url := urls[1][len(urls[1])-1]; !strings.Contains(url, "android=17&new=1&agent=1&screen=1080&") || strings.Contains(url, "lite=1") {
+	if url := urls[1][len(urls[1])-1]; !strings.Contains(url, "android=17&new=1&agent=1&screen=720&") || strings.Contains(url, "lite=1") {
 		t.Errorf("no lite: %s", url)
 	}
 }
@@ -752,5 +752,37 @@ func TestNothingOnDiskButTheToken(t *testing.T) {
 		if got := names(t, d); len(got) != 0 {
 			t.Errorf("%s holds %q", filepath.Base(d), got)
 		}
+	}
+}
+
+// Nothing given opens a lite 17 at 480p; lite false opens 720p; 16 and 15 open 720p, and lite on them is bad_target.
+func TestOpenPhoneDefaults(t *testing.T) {
+	const liteRule = "a lite phone is Android 17 only: set android to 17 or lite to false"
+	ch := newChain(t, true)
+	for i, c := range []struct {
+		args map[string]any
+		want string
+		lite bool
+	}{
+		{map[string]any{"name": "d0"}, "android=17&new=1&agent=1&screen=480&lite=1&", true},
+		{map[string]any{"name": "d1", "lite": false}, "android=17&new=1&agent=1&screen=720&", false},
+		{map[string]any{"name": "d2", "android": "16"}, "android=16&new=1&agent=1&screen=720&", false},
+		{map[string]any{"name": "d3", "android": "15"}, "android=15&new=1&agent=1&screen=720&", false},
+	} {
+		data, ph, err := ch.open(c.args)
+		ready(t, data, ph, err)
+		urls := ch.rig.runs()
+		url := urls[i][len(urls[i])-1]
+		if !strings.Contains(url, c.want) || strings.Contains(url, "lite=1") == !c.lite {
+			t.Errorf("%v: %s", c.args, url)
+		}
+	}
+	n := len(ch.rig.runs())
+	_, ph, err := ch.open(map[string]any{"name": "d5", "android": "16", "lite": true})
+	if ph != nil || code(err) != "bad_target" || err.Text != liteRule {
+		t.Errorf("16 with lite: %v %+v", ph, err)
+	}
+	if len(ch.rig.runs()) != n {
+		t.Errorf("a tab opened")
 	}
 }
