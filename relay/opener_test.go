@@ -758,8 +758,7 @@ func TestNothingOnDiskButTheToken(t *testing.T) {
 // Nothing given opens a lite 17 at 480p; lite false opens 720p; 16 and 15 open 720p, and lite on them is bad_target.
 func TestOpenPhoneDefaults(t *testing.T) {
 	const liteRule = "a lite phone is Android 17 only: set android to 17 or lite to false"
-	ch := newChain(t, true)
-	for i, c := range []struct {
+	for _, c := range []struct {
 		args map[string]any
 		want string
 		lite bool
@@ -768,15 +767,20 @@ func TestOpenPhoneDefaults(t *testing.T) {
 		{map[string]any{"name": "d1", "lite": false}, "android=17&new=1&agent=1&screen=720&", false},
 		{map[string]any{"name": "d2", "android": "16"}, "android=16&new=1&agent=1&screen=720&", false},
 		{map[string]any{"name": "d3", "android": "15"}, "android=15&new=1&agent=1&screen=720&", false},
+		{map[string]any{"name": "d4", "screen": "1080p"}, "android=17&new=1&agent=1&screen=1080&", false},
+		{map[string]any{"name": "d6", "screen": "720p"}, "android=17&new=1&agent=1&screen=720&", false},
 	} {
+		// A fresh chain per case: one program may hold four phones at most.
+		ch := newChain(t, true)
 		data, ph, err := ch.open(c.args)
 		ready(t, data, ph, err)
 		urls := ch.rig.runs()
-		url := urls[i][len(urls[i])-1]
+		url := urls[0][len(urls[0])-1]
 		if !strings.Contains(url, c.want) || strings.Contains(url, "lite=1") == !c.lite {
 			t.Errorf("%v: %s", c.args, url)
 		}
 	}
+	ch := newChain(t, true)
 	n := len(ch.rig.runs())
 	_, ph, err := ch.open(map[string]any{"name": "d5", "android": "16", "lite": true})
 	if ph != nil || code(err) != "bad_target" || err.Text != liteRule {

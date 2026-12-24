@@ -211,8 +211,9 @@ func (o *Opened) Open(ctx context.Context, args json.RawMessage, progress func(s
 		Fresh                 bool
 	}{Android: "17"}
 	json.Unmarshal(args, &a)
-	// Lite is the default on 17 only, at 480p; every other phone is 720p unless a screen is asked.
-	lite := a.Android == "17"
+	// Lite is the default on 17 only, when the screen is left out or is 480p; a 17 asked for another screen is a full phone.
+	// Every other phone is 720p unless a screen is asked.
+	lite := a.Android == "17" && (a.Screen == "" || a.Screen == "480p")
 	if a.Lite != nil {
 		lite = *a.Lite
 	}
