@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Aditya Salunkhe
 #
-# The relay's checks: its Go tests, its vet for the three systems it is built for, and the scripts' tests, the .ps1
-# scripts under pwsh too (the page's files are not here, so the checks that read them skip themselves and say so).
-# No secret.
-name: Relay
+# Every test of this repository that can run on GitHub. The relay job: its Go tests, its vet for the three systems it
+# is built for, and the scripts' tests, the .ps1 scripts under pwsh too (the page's files are not here, so the checks
+# that read them skip themselves and say so). The tests job: the Worker's, the site assembly's and the local server's,
+# which use Node's own modules only. Left out: the checks that need the unkernel submodule or a built site (see
+# CONTRIBUTING.md). No secret.
+name: CI
 
 on:
   push:
@@ -58,3 +60,26 @@ jobs:
         run: |
           pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
           node --test --test-timeout=180000 --test-name-pattern="under pwsh" relay/scripts.test.mjs
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Worker
+        run: node --test --test-timeout=180000 worker/*.test.mjs
+
+      - name: Site assembly
+        run: node --test --test-timeout=180000 site/site-keep.test.mjs
+
+      - name: Local run
+        run: node --test --test-timeout=180000 local/*.test.mjs
