@@ -468,6 +468,7 @@ func TestOpenPhoneOpenFailed(t *testing.T) {
 func TestOpenPhoneChecksTheName(t *testing.T) {
 	const nameRule = "a phone's name is 1 to 40 letters, digits, spaces, dashes and underscores, not only spaces: choose another name"
 	const liteRule = "a lite phone is Android 17 only: set android to 17 or lite to false"
+	const liteScreenRule = "a lite phone runs at 480p only: leave screen out or ask for 480p"
 	ch := newChain(t, true)
 	for _, c := range []struct {
 		args map[string]any
@@ -490,8 +491,14 @@ func TestOpenPhoneChecksTheName(t *testing.T) {
 	// The relay refuses what the program's own check would (error bad): the same code, the rules named.
 	p := &pendingOpen{o: ch.op, changed: make(chan struct{})}
 	req := openReq{V: openV, Android: "16", Lite: true, Screen: "1080"}
-	if r := ch.op.open(context.Background(), p, req); r != nil || code(p.err) != "bad_target" || p.err.Text != nameRule+"; "+liteRule {
+	if r := ch.op.open(context.Background(), p, req); r != nil || code(p.err) != "bad_target" || p.err.Text != nameRule+"; "+liteRule+"; "+liteScreenRule {
 		t.Errorf("the relay's check: %+v", p.err)
+	}
+	// A lite phone of Android 17 at another screen is the relay's refusal too, and the AI is told the rules.
+	p = &pendingOpen{o: ch.op, changed: make(chan struct{})}
+	req = openReq{V: openV, Android: "17", Lite: true, Screen: "1080"}
+	if r := ch.op.open(context.Background(), p, req); r != nil || code(p.err) != "bad_target" || p.err.Text != nameRule+"; "+liteRule+"; "+liteScreenRule {
+		t.Errorf("the relay's check of lite at 1080: %+v", p.err)
 	}
 }
 

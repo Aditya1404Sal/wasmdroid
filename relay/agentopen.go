@@ -185,6 +185,9 @@ func decodeFromProgramOpen(text []byte) (any, error) {
 		if r.Lite && r.Android != "17" {
 			return nil, refuse("lite is for Android 17")
 		}
+		if r.Lite && r.Screen != "480" {
+			return nil, refuse("lite is for 480p")
+		}
 		return openIn{t, r}, nil
 	}
 	return nil, refuse("a message of an unknown type")

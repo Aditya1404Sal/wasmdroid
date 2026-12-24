@@ -424,7 +424,7 @@ func (o *Opened) open(ctx context.Context, p *pendingOpen, req openReq) *linkReq
 			p.fail(notAllowed())
 		case "bad":
 			// The relay's own check of the same rules.
-			p.fail(agentErr("bad_target", "%s; %s", nameRule, liteRule))
+			p.fail(agentErr("bad_target", "%s; %s; %s", nameRule, liteRule, liteScreenRule))
 		default:
 			p.fail(agentErr("open_failed", "the relay could not open a browser tab: its terminal shows the address, which your user can open themselves; or set WASMDROID_BROWSER"))
 		}
