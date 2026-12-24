@@ -125,7 +125,8 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 ### AI agents
 
 - The AI panel, beside Debug: turn on Let an AI use this phone and you get a link. Paste it into your AI agent, or send
-  it to someone whose AI should use this phone. The link's secret is hidden on the page (Copy copies all of it), and
+  it to someone whose AI should use this phone. Share it like a password: whoever has it can ask, and you accept each AI.
+  The link's secret is hidden on the page (Copy copies all of it), and
   the link ends when you turn it off or close the tab.
 - You accept each AI before it sees anything. The page shows two check words and the name the AI gives itself; the AI
   shows two words too, and you accept only if they are the same.
@@ -135,7 +136,9 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 - The set-up for your agent is in the panel: `curl -fsSL https://wasmdroid.dev/agent.sh | sh` on macOS and Linux,
   `irm https://wasmdroid.dev/agent.ps1 | iex` in Windows PowerShell. For a client other than Claude Code, the MCP server
   is the command `wasmdroid-relay mcp` (stdio).
-- To let your AI open phones of its own, start your relay with `WASMDROID_AGENT=open`. That is only for an AI on the
+- To let your AI open phones of its own, start your relay with `WASMDROID_AGENT=open`: on macOS and Linux
+  `curl -fsSL https://wasmdroid.dev/relay.sh | WASMDROID_AGENT=open sh`, in Windows PowerShell
+  `$env:WASMDROID_AGENT = 'open'; irm https://wasmdroid.dev/relay.ps1 | iex`. That is only for an AI on the
   same computer as the relay, and the phones open in new tabs of your default browser (or the one `WASMDROID_BROWSER`
   names).
 - [relay/README.md](relay/README.md#ai-agents) has the details of the relay's side.
@@ -255,8 +258,8 @@ after the `#`; `/ai` is a plain page that says what the link is. The agent's pro
 `agent.sh` or `agent.ps1` fetches and checks) joins the link's room on the Worker, which carries only the set-up
 messages. The page and the program derive the room and the check words from the secret, and after you press Accept
 they talk over WebRTC data channels, encrypted: one for the agent's calls, one for a file an install needs, and one for
-the phone's internet, which then leaves through the AI's computer. When a direct connection is not possible, the data
-goes through a relay server, still encrypted.
+the phone's internet, which then leaves through the AI's computer. There is no relay server for the link: as with Share,
+the two computers must connect directly.
 
 ## Limits
 
@@ -284,8 +287,9 @@ goes through a relay server, still encrypted.
 - The private relay on Windows (`relay.ps1` and the Windows programs) is built but not yet tried on a Windows PC.
 - Share needs the two browsers to connect directly. Some networks block that, such as phone networks, offices and
   hotels: download a copy and send the file instead.
-- The AI link needs the AI's computer to connect to your browser, directly or through a relay server. Some networks
-  block direct connections, such as phone networks, offices and hotels; the link stays on, so the AI can try again.
+- The AI link needs the AI's computer and your browser to connect directly (there is no relay server for links). Some
+  networks block that, such as phone networks, offices and hotels; the link stays on, so the AI can try again, or run the
+  agent on the phone's computer.
 - While an AI is connected, the phone's internet goes through the AI's computer: apps' secure connections stay private,
   but that computer sees which sites the phone connects to, and your browser and that computer see each other's internet
   address. Open connections drop once when the AI connects and once when it leaves.
@@ -307,8 +311,7 @@ goes through a relay server, still encrypted.
 
 wasmdroid also runs on your own computer, from the files of a GitHub release.
 
-You need Node.js 22 or later, about 1.1 GB of free disk for the first phone (about 3.4 GB with every phone of
-Android 17), and Chrome, Edge, Firefox or Opera.
+You need Node.js 22 or later, about 1.4 GB of free disk (2.2 GB with every phone), and Chrome, Edge, Firefox or Opera.
 
 ```
 git clone https://github.com/Aditya1404Sal/wasmdroid
@@ -319,9 +322,10 @@ node local/run.mjs
 Then open http://127.0.0.1:8497. Ctrl+C stops it.
 
 - The local run serves Android 17 only.
-- The first run downloads the page, the Android image and the phone for 1080 with 4 CPUs (about 1.1 GB) into
+- The local run is an earlier release: it has no AI link, no Lite and no 720p or 480p phones.
+- The first run downloads the page, the Android image and the phone for 1080 with 4 CPUs (about 1.3 GB) into
   `local-data/`, and checks each file's SHA-256. Later runs download nothing.
-- The other phones (the other screens, 8 CPUs, Lite) download when you pick them in the page. `node local/run.mjs --all`
+- The other phones (1440, 8 CPUs) download when you pick them in the page. `node local/run.mjs --all`
   downloads them all at once.
 - Only the computer that runs it can open the page: the page needs a secure connection, and without HTTPS a browser
   gives one only to 127.0.0.1. On a phone, use https://wasmdroid.dev.
@@ -345,7 +349,7 @@ For the wasmdroid mascot, where it is modelled on the Android robot: The Android
 
 MIT for this repo (see `LICENSE`). The relay's programs also carry Go's standard library (BSD-3-Clause), the Go
 modules that `relay/LICENSES.md` lists ([github.com/coder/websocket](https://github.com/coder/websocket) (ISC),
-[github.com/pion/webrtc](https://github.com/pion/webrtc) and its modules (MIT), and one more under BSD-3-Clause), and
-the mascot. The `unkernel` submodule keeps its own licenses: GPL-2.0-or-later unless a file says otherwise,
+[github.com/pion/webrtc](https://github.com/pion/webrtc) and most of its modules (MIT), and github.com/google/uuid,
+github.com/wlynxg/anet and golang.org/x/crypto, net, sys and time (BSD-3-Clause)), and the mascot. The `unkernel` submodule keeps its own licenses: GPL-2.0-or-later unless a file says otherwise,
 GPL-2.0-only for the Linux kernel patches, and MIT for the JavaScript SDK and the page (`js/`, `web/`).
 The Android images that the site serves, one per Android version, hold LineageOS and six F-Droid apps (Calculator, Notes and File Manager from Fossify, Etar, Fennec F-Droid and Aurora Store) and microG, each under its own license. [Legal](https://wasmdroid.dev/legal) lists the sources of each version.
