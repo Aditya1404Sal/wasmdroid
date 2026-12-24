@@ -5,24 +5,162 @@
   </picture>
 </h1>
 
-wasmdroid is an independent open-source project. It is not affiliated with, endorsed or sponsored by Google LLC, the LineageOS project or microG. Android and Google Play are trademarks of Google LLC. See [Legal](https://wasmdroid.dev/legal).
+<p align="center">Real Android in a browser tab, for your apps and for your AI agent.</p>
 
-For the wasmdroid mascot, where it is modelled on the Android robot: The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/).
+<p align="center">
+  <a href="https://wasmdroid.dev"><img src="https://img.shields.io/badge/Try_it_live-wasmdroid.dev-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Try it live: wasmdroid.dev"></a>
+  <a href="#how-it-works"><img src="https://img.shields.io/badge/Docs-how_it_works-1f2328?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Docs: how it works"></a>
+  <a href="https://github.com/Aditya1404Sal/wasmdroid/releases"><img src="https://img.shields.io/github/v/release/Aditya1404Sal/wasmdroid?filter=v*&sort=semver&label=Releases&style=for-the-badge&logo=github" alt="Releases"></a>
+</p>
 
-Android 15, 16 and 17 (LineageOS 22.2, 23.2 and 24) running entirely in a browser tab: https://wasmdroid.dev
+<p align="center">
+  <a href="https://github.com/Aditya1404Sal/wasmdroid/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Aditya1404Sal/wasmdroid/ci.yml?branch=main&label=CI&style=flat-square" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Aditya1404Sal/wasmdroid?style=flat-square" alt="License"></a>
+  <a href="https://github.com/Aditya1404Sal/wasmdroid/stargazers"><img src="https://img.shields.io/github/stars/Aditya1404Sal/wasmdroid?style=flat-square" alt="Stars"></a>
+  <a href="#features"><img src="https://img.shields.io/badge/Android-15_%7C_16_%7C_17-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 15, 16 and 17"></a>
+  <a href="#how-it-works"><img src="https://img.shields.io/badge/runs_on-WebAssembly-654FF0?style=flat-square&logo=webassembly&logoColor=white" alt="Runs on WebAssembly"></a>
+  <a href="relay/README.md#ai-agents"><img src="https://img.shields.io/badge/agents-MCP-1f2328?style=flat-square" alt="Agents over MCP"></a>
+</p>
 
-## New in v11
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Test your apps.</b> Drop in an APK, use adb and Android Studio, and watch its crashes live.
+      <p align="center">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/apps.png">
+          <img src="docs/screenshots/apps-light.png" alt="Android's app drawer in the phone: the apps that come with it">
+        </picture>
+      </p>
+    </td>
+    <td width="50%" valign="top">
+      <b>Give your AI agent a phone.</b> It connects over MCP and uses the phone, while you watch.
+    </td>
+  </tr>
+</table>
 
-<p align="center"><img src="docs/wasmdroid-v11.png" width="74%" alt="wasmdroid v11 is out: Debug and adb, crash logs, several phones, a LAN in the browser, named saves, fresh IDs, device presets and a status file, beside the winking mascot"></p>
+## Quick start
 
-- **Debug beside the phone:** your app's crashes as they happen, a live log of one app, and the phone's screen,
-  language, time zone, location and network speed.
-- **adb and Android Studio** on the phone, through a relay you run on your own computer.
-- **Several phones,** one per tab. The phones of one browser share a local network.
-- **Saved phones with names:** a drawer beside the phone lists every phone saved in this browser, when it was saved and
-  its setup.
-- **Fresh IDs:** every new phone gets IDs of its own.
-- **Download status:** one click saves the phone's setup, your app's crashes and its recent log as one text file.
+| Test an app | Connect an AI agent |
+| --- | --- |
+| 1. Open [wasmdroid.dev](https://wasmdroid.dev), choose Android 15, 16 or 17, and press Start.<br>2. Drop your `.apk` on the phone, or pick it: it installs.<br>3. For adb: run `curl -fsSL https://wasmdroid.dev/relay.sh \| sh`, turn on Allow adb in Debug, then `adb connect 127.0.0.1:15555`. | 1. On the agent's computer, run `curl -fsSL https://wasmdroid.dev/agent.sh \| sh`. It adds wasmdroid to Claude Code when `claude` is installed, and prints the command for any other client.<br>2. In the phone's controls, open AI and turn on Let an AI use this phone. Give the link to your agent.<br>3. Your agent calls `connect_phone` with the link. The page shows two check words; press Accept when they are the same as the agent's. You see each step, and Stop or a touch of yours takes the phone back. |
+
+<details>
+<summary>Windows</summary>
+
+In PowerShell, the relay for adb or your own internet, and the agent's set-up:
+
+```
+irm https://wasmdroid.dev/relay.ps1 | iex
+irm https://wasmdroid.dev/agent.ps1 | iex
+```
+
+</details>
+
+## New in v12
+
+- **The AI link:** AI, beside Debug. Turn on Let an AI use this phone, give the AI the link, and it drives the phone
+  once you accept it. Stop or a touch of yours takes the phone back at once. While an AI is connected, the phone's
+  internet goes through the AI's computer.
+- **The agent's tools:** `wasmdroid-relay mcp` gives an MCP client 21 tools: connect to a phone or open one, see the
+  screen (`screenshot`, `snapshot`), act (`tap`, `fill`, `type`, `press`, `swipe`, `scroll`, `wait_for`), manage apps
+  (`install_app`, `launch_app`, `stop_app`, `list_apps`, `open_url`), read `logs` and `crashes`, and `ask_person` for a
+  password, a code, a payment, a captcha or a confirmation.
+- **The AI's own phones:** start your relay with `WASMDROID_AGENT=open` and your AI can open phones in new tabs of
+  your default browser (`WASMDROID_BROWSER` names another), with no link: lite Android 17 phones by default. They are
+  saved, and listed in Saved phones as opened by the AI.
+- **Smaller phones:** 720p and 480p, on Android 15, 16 and 17: about 4 % and 7 % less memory than 1080p.
+- **Android 17 Lite:** 1.5 GB for Android, 480p and 4 CPUs. It runs your apps, microG and Aurora Store too.
+- **Older releases** stay at their own address, and each has a card in What's new.
+
+## Features
+
+| | | |
+| --- | --- | --- |
+| **Apps**<br>Install an `.apk` or an app bundle, sign in with Google (microG) and use Aurora Store. | **Debug and adb**<br>Crashes as they happen, a live app log, and adb and Android Studio through your own relay. | **AI agents**<br>An AI uses the phone over MCP through a link you accept, or opens phones of its own. |
+| **Device settings**<br>Screen, language, time zone, location and network speed. | **Saved and shared phones**<br>Save in the browser, download as a file, run several, or share a phone on a call. | **Internet**<br>wasmdroid's relay, or a private relay on your own computer with no speed cap. |
+
+<details>
+<summary>All features</summary>
+
+### Start a phone
+
+- Android 15, 16 and 17 (LineageOS 22.2, 23.2 and 24) run entirely in a browser tab.
+- Choose Android 15, 16 or 17, then start it in a tab: the phone is ready to touch about 2.6 s after Start.
+- Each version keeps its own saved phone and its own data. Save and switch saves your phone, then opens another
+  version; it gets that version's files while it saves. A shared phone or a phone file opens on its own version.
+- Use the phone on a stage with its controls beside it. The settings have two groups: Phone (Full or Lite, CPUs 4 or 8,
+  Screen 480p to 1440p, Theme Auto, Dark or Light) and Internet (wasmdroid's relay or a private relay). Android 15 and 16
+  have saved phones at 1440p, 720p and 480p with 4 CPUs. Android 17 has them at 1440p and 1080p with 4 and 8 CPUs, at
+  720p and 480p with 4, and Lite (Android 17 only, always 480p with 4 CPUs).
+
+### Apps and files
+
+- Sign in with a Google account (Google Play services through microG) and install apps with Aurora Store.
+- Install your own apps: drop or pick a `.apk`, or an app bundle (`.apks`, `.xapk`, `.apkm`). Games in `.xapk` files
+  get their game data.
+- Move files in and out of the phone. Add files puts files from your computer in the phone's Download folder. Get files
+  saves the phone's files to your computer: one file, or a folder's files as one `.zip`. On a wide window a portal
+  beside the phone takes dropped files.
+- Open a root terminal into the phone: Terminal, beside the phone. On a phone or a narrow window it is a line console.
+
+### Internet
+
+- Browse the internet in the phone.
+- Run a private relay: the phone's internet then goes through your own computer, with no speed cap. One command
+  fetches a small program ([relay/](relay/README.md)), checks its SHA-256 and runs it on 127.0.0.1. No Python,
+  nothing else to install. The page's relay guide has the command and a Use my relay button, which restarts Android
+  with it.
+
+### Debug and adb
+
+- Debug beside the phone: your app's crashes as they happen, a live log of one app, and the phone's screen, language,
+  time zone, location and network speed (4G, 3G, slow or offline). The time zone list has every zone, and the location
+  list a city in each, both with a search field; a location can also be typed as coordinates.
+- Download status saves the phone's setup, your app's crashes and its recent log as one text file; the page adds no
+  IDs, keys or internet addresses to it.
+- Use adb and Android Studio on the phone through your own relay: turn on Allow adb in Debug, run the relay, then
+  `adb connect 127.0.0.1:15555` on that computer ([relay/](relay/README.md) has the details).
+
+### AI agents
+
+- The AI panel, beside Debug: turn on Let an AI use this phone and you get a link. Paste it into your AI agent, or send
+  it to someone whose AI should use this phone. The link's secret is hidden on the page (Copy copies all of it), and
+  the link ends when you turn it off or close the tab.
+- You accept each AI before it sees anything. The page shows two check words and the name the AI gives itself; the AI
+  shows two words too, and you accept only if they are the same.
+- The AI sees this phone's screen, its apps' text, your app's log and crashes. While it is your turn, it sees nothing
+  of the phone. The panel lists each step it takes. Stop, or a touch of yours, takes the phone back; for a phone the AI
+  opened, Let the AI go on gives it back.
+- The set-up for your agent is in the panel: `curl -fsSL https://wasmdroid.dev/agent.sh | sh` on macOS and Linux,
+  `irm https://wasmdroid.dev/agent.ps1 | iex` in Windows PowerShell. For a client other than Claude Code, the MCP server
+  is the command `wasmdroid-relay mcp` (stdio).
+- To let your AI open phones of its own, start your relay with `WASMDROID_AGENT=open`. That is only for an AI on the
+  same computer as the relay, and the phones open in new tabs of your default browser (or the one `WASMDROID_BROWSER`
+  names).
+- [relay/README.md](relay/README.md#ai-agents) has the details of the relay's side.
+
+### Saved, several and shared phones
+
+- Save my phone in this browser and continue it later, or download the phone as one file and load it on another
+  computer.
+- Run several phones: one per tab, also of the same Android version. Each has a name, saves on its own and shows in
+  Saved phones, where you open, rename, download or delete it. The phones of one browser share a local network
+  (10.0.2.15, 10.0.2.16, ...), for LAN games and nearby search.
+- Every new phone gets IDs of its own: its Android ID and the IDs its apps make are not the same for every visitor.
+- Share your phone with someone on a call (Beta). Press Share and send them the link. You both see two check words:
+  read them to each other, then press Send. The phone goes from your browser straight to theirs, and they go on with
+  their own copy, logins included. They download no phone first.
+
+### And
+
+- Read What's new (each release as a card), Report a problem, Delete download, Restart Android.
+- Older releases stay at their own address: https://wasmdroid.dev/v11/, /v10/, /v9/ and /v7/.
+
+</details>
+
+<details>
+<summary>Screenshots</summary>
 
 <p align="center">
   <picture>
@@ -68,66 +206,21 @@ Android 15, 16 and 17 (LineageOS 22.2, 23.2 and 24) running entirely in a browse
 </p>
 <p align="center"><sub>The app drawer · Aurora Store · A website in Fennec through a private relay · Add files · the root terminal · the private relay guide</sub></p>
 
-Built on [unkernel](https://github.com/pithings/unkernel) by Pooya Parsa (@pi0): the Linux kernel compiled to
-WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdroid/v3`).
-
-## What you can do
-
-### Start a phone
-
-- Choose Android 15, 16 or 17, then start it in a tab: the phone is ready to touch about 2.6 s after Start.
-- Each version keeps its own saved phone and its own data. Save and switch saves your phone, then opens another
-  version; it gets that version's files while it saves. A shared phone or a phone file opens on its own version.
-- Use the phone on a stage with its controls beside it. The settings have two groups: Phone (CPUs 4 or 8, Screen
-  1080p or 1440p, Theme Auto, Dark or Light) and Internet (wasmdroid's relay or a private relay). Android 15 and 16
-  start from one saved phone, 1440p with 4 CPUs; Android 17 has saved phones for both screens and both CPU counts.
-
-### Apps and files
-
-- Sign in with a Google account (Google Play services through microG) and install apps with Aurora Store.
-- Install your own apps: drop or pick a `.apk`, or an app bundle (`.apks`, `.xapk`, `.apkm`). Games in `.xapk` files
-  get their game data.
-- Move files in and out of the phone. Add files puts files from your computer in the phone's Download folder. Get files
-  saves the phone's files to your computer: one file, or a folder's files as one `.zip`. On a wide window a portal
-  beside the phone takes dropped files.
-- Open a root terminal into the phone: Terminal, beside the phone. On a phone or a narrow window it is a line console.
-
-### Internet
-
-- Browse the internet in the phone.
-- Run a private relay: the phone's internet then goes through your own computer, with no speed cap. One command
-  fetches a small program ([relay/](relay/README.md)), checks its SHA-256 and runs it on 127.0.0.1. No Python,
-  nothing else to install. The page's relay guide has the command and a Use my relay button, which restarts Android
-  with it.
-
-### Debug and adb
-
-- Debug beside the phone: your app's crashes as they happen, a live log of one app, and the phone's screen, language,
-  time zone, location and network speed (4G, 3G, slow or offline). The time zone list has every zone, and the location
-  list a city in each, both with a search field; a location can also be typed as coordinates.
-- Download status saves the phone's setup, your app's crashes and its recent log as one text file; the page adds no
-  IDs, keys or internet addresses to it.
-- Use adb and Android Studio on the phone through your own relay: turn on Allow adb in Debug, run the relay, then
-  `adb connect 127.0.0.1:15555` on that computer ([relay/](relay/README.md) has the details).
-
-### Saved, several and shared phones
-
-- Save my phone in this browser and continue it later, or download the phone as one file and load it on another
-  computer.
-- Run several phones: one per tab, also of the same Android version. Each has a name, saves on its own and shows in
-  Saved phones, where you open, rename, download or delete it. The phones of one browser share a local network
-  (10.0.2.15, 10.0.2.16, ...), for LAN games and nearby search.
-- Every new phone gets IDs of its own: its Android ID and the IDs its apps make are not the same for every visitor.
-- Share your phone with someone on a call (Beta). Press Share and send them the link. You both see two check words:
-  read them to each other, then press Send. The phone goes from your browser straight to theirs, and they go on with
-  their own copy, logins included. They download no phone first.
-
-### And
-
-- Read What's new (each release as a card), Report a problem, Delete download, Restart Android.
-- Older releases stay at their own address: https://wasmdroid.dev/v10/, /v9/ and /v7/.
+</details>
 
 ## How it works
+
+Built on [unkernel](https://github.com/pithings/unkernel) by Pooya Parsa (@pi0): the Linux kernel compiled to
+WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdroid/v12`).
+
+```mermaid
+flowchart LR
+  tab["Browser tab"] --> kernel["Linux kernel compiled to WebAssembly"]
+  kernel --> emu["arm64 emulator and its JIT, 4 or 8 CPUs"]
+  emu --> android["Android"]
+  android -- "OpenGL ES" --> virgl["virgl in WebAssembly"] --> webgl["WebGL2"]
+  android -- "the phone's network" --> wisp["Wisp"] --> relay["a relay"]
+```
 
 unkernel runs the real Linux kernel as WebAssembly. For Android there is a kernel variant with binder, BPF and a touch
 screen. LineageOS's arm64 code runs on unkernel's arm64 emulator, whose JIT translates it to WebAssembly, on 4 or 8
@@ -138,8 +231,9 @@ on WebGL2.
 
 The page restores a snapshot of a phone that has already booted (a cold boot takes about a minute). Before you press
 Start it downloads the snapshot plus the part of the system image (about 750 to 850 MB, by version) that a restored
-phone reads first (about 400 MB in all); the rest streams in after Start. Everything is kept in the browser (OPFS) and
-checked by SHA-256, so the next visit downloads nothing.
+phone reads first (about 400 MB in all); the rest streams in after Start. The smaller screens (720p and 480p) and Lite
+use less memory, but their snapshots are not smaller downloads: each is about 200 MB. Everything is kept in the browser
+(OPFS) and checked by SHA-256, so the next visit downloads nothing.
 
 The phone has internet: its network card speaks Wisp (TCP and UDP over one WebSocket) to a relay, the one chosen
 under Internet in the settings. wasmdroid's relay is a Wisp server in Finland. It lets in only visitors who passed the
@@ -156,12 +250,32 @@ Share saves the phone, then sends it over a WebRTC data channel, encrypted, stra
 room on the Worker carries only the two pages' set-up and progress messages. The link's secret sits after its `#`,
 which no request carries, and both pages derive the room and the check words from it.
 
+The AI link works the same way. The page makes a link of the form `https://wasmdroid.dev/ai#ai=...`, whose secret is
+after the `#`; `/ai` is a plain page that says what the link is. The agent's program (`wasmdroid-relay mcp`, which
+`agent.sh` or `agent.ps1` fetches and checks) joins the link's room on the Worker, which carries only the set-up
+messages. The page and the program derive the room and the check words from the secret, and after you press Accept
+they talk over WebRTC data channels, encrypted: one for the agent's calls, one for a file an install needs, and one for
+the phone's internet, which then leaves through the AI's computer. When a direct connection is not possible, the data
+goes through a relay server, still encrypted.
+
 ## Limits
+
+| | |
+| --- | --- |
+| **Browsers** | Chrome, Edge, Firefox or Opera on a computer, or Chrome on an Android phone. No iPhone or iPad yet. |
+| **Memory** | Android gets 2 GB (Lite: 1.5 GB). The browser tab needs about 2.5 GB (Lite) to 2.8 GB (a full phone at 1080p), more or less. |
+| **Apps** | arm64 apps only. |
+| **Internet** | Through wasmdroid's relay: TCP to web ports only, up to 3 MB/s per visitor. Through a private relay: no speed cap, UDP too. |
+
+<details>
+<summary>All limits</summary>
 
 - Chrome, Edge, Firefox or Opera on a computer, or Chrome on an Android phone. Brave works after its Shields are turned
   off for the site (the page tells Brave users what to change). The page checks for the features it needs (JSPI, WebGL2),
   not for browser names.
-- The phone uses 2048 MB of memory, with 4 or 8 CPUs. The browser's own memory comes on top.
+- The phone's Android gets 2048 MB of memory, or 1536 MB in Lite, with 4 or 8 CPUs (Lite: 4). The browser tab needs about
+  2.5 GB (Lite) to 2.8 GB (a full phone at 1080p), more or less. 720p and 480p use about 4 % and 7 % less memory than
+  1080p, and their saved phones are not smaller downloads.
 - No iPhone or iPad yet.
 - Graphics: it needs WebGL2; NVIDIA and AMD on Windows and Mali on phones work.
 - Internet in the phone, through wasmdroid's relay: TCP to web ports only (no UDP), up to 3 MB/s per visitor.
@@ -170,18 +284,31 @@ which no request carries, and both pages derive the room and the check words fro
 - The private relay on Windows (`relay.ps1` and the Windows programs) is built but not yet tried on a Windows PC.
 - Share needs the two browsers to connect directly. Some networks block that, such as phone networks, offices and
   hotels: download a copy and send the file instead.
+- The AI link needs the AI's computer to connect to your browser, directly or through a relay server. Some networks
+  block direct connections, such as phone networks, offices and hotels; the link stays on, so the AI can try again.
+- While an AI is connected, the phone's internet goes through the AI's computer: apps' secure connections stay private,
+  but that computer sees which sites the phone connects to, and your browser and that computer see each other's internet
+  address. Open connections drop once when the AI connects and once when it leaves.
+- An AI that opens its own phones must run on the same computer as your relay, which you start with
+  `WASMDROID_AGENT=open`. The AI's program must not be older than the page: if it is, the page asks you to run the
+  set-up command again.
+- Lite is Android 17 only, always at 480p with 4 CPUs. Big apps close sooner in the background.
 - Files: Add files takes files, not folders. One save from Get files is up to 1 GB.
 - arm64 apps only.
 - Several phones: at most 8 in one browser. The local network between them stays inside that browser: no other browser
   or computer reaches it, and it has no IPv6.
 - adb works only from the computer that runs the relay, and with the phone's tab open.
-- Phones saved on v10 continue on /v10/; the page offers it.
+- A phone saved on an older release continues on that release's own address when its build differs from the new
+  page's: the page offers it.
+
+</details>
 
 ## Run it locally
 
 wasmdroid also runs on your own computer, from the files of a GitHub release.
 
-You need Node.js 22 or later, about 1.4 GB of free disk (2.2 GB with every phone), and Chrome, Edge, Firefox or Opera.
+You need Node.js 22 or later, about 1.1 GB of free disk for the first phone (about 3.4 GB with every phone of
+Android 17), and Chrome, Edge, Firefox or Opera.
 
 ```
 git clone https://github.com/Aditya1404Sal/wasmdroid
@@ -192,10 +319,10 @@ node local/run.mjs
 Then open http://127.0.0.1:8497. Ctrl+C stops it.
 
 - The local run serves Android 17 only.
-- The first run downloads the page, the Android image and the phone for 1080 with 4 CPUs (about 1.3 GB) into
+- The first run downloads the page, the Android image and the phone for 1080 with 4 CPUs (about 1.1 GB) into
   `local-data/`, and checks each file's SHA-256. Later runs download nothing.
-- The other phones (1440, 8 CPUs) download when you pick them in the page. `node local/run.mjs --all` downloads them
-  all at once.
+- The other phones (the other screens, 8 CPUs, Lite) download when you pick them in the page. `node local/run.mjs --all`
+  downloads them all at once.
 - Only the computer that runs it can open the page: the page needs a secure connection, and without HTTPS a browser
   gives one only to 127.0.0.1. On a phone, use https://wasmdroid.dev.
 - The phone's internet goes through your own connection, with no speed cap: the local server is its relay
@@ -203,102 +330,22 @@ Then open http://127.0.0.1:8497. Ctrl+C stops it.
   only, never to your own network.
 - The page has no human check and no Share.
 
-To build the page, the image or the phones yourself, see [Build and deploy](#build-and-deploy-outline).
+To build the page, the image or the phones yourself, see [Build and deploy](CONTRIBUTING.md#build-and-deploy-outline).
 
-## Repo layout
+## Contributing
 
-```
-unkernel/   git submodule: the Android port of unkernel (branch wasmdroid/v3)
-worker/     the Cloudflare Worker that serves the private bucket (worker.mjs, its tests, file-bucket.mjs, wrangler.jsonc)
-            and Share's rooms (share-room.mjs, a Durable Object)
-site/       build-site.sh builds the page from ./unkernel as one release; assemble-site.mjs puts it in site/dist
-            (git-ignored) beside the kept releases; check-remap.mjs (the image's chunk map) and site-keep.test.mjs
-relay/      the private relay: relay.sh and relay.ps1 (served at /relay.sh and /relay.ps1), the Go program they fetch from
-            /relay/ (wasmdroid-relay, a Wisp server on 127.0.0.1), build.sh and their tests; see relay/README.md
-local/      local.sh and serve-local.mjs: a local stand-in for the Worker, the bucket and Turnstile; run.mjs (Run it
-            locally), wisp.mjs (its relay) and make-release.mjs (its release's files, listed in release.json)
-deploy/     r2-put.mjs (upload to R2), wr.sh (wrangler with the token), secrets.sh, upload.sh, smoke.sh
-```
+[Contributing guide](CONTRIBUTING.md) · [Report a bug](https://github.com/Aditya1404Sal/wasmdroid/issues/new/choose) ·
+[Security](SECURITY.md) · [Build and deploy](CONTRIBUTING.md#build-and-deploy-outline) · [Code of conduct](CODE_OF_CONDUCT.md)
 
-## Build and deploy (outline)
+## Legal and license
 
-Clone with `git clone --recurse-submodules`. The site needs inputs that are built with the fork's `guest/` and `kernel/`
-tooling (see `unkernel/guest/README.md`, "The android image"): the Android kernel bundle, the image folder
-(`android.erofs` and `android.id`), the default kernel, the distros folder and the GL build. The scripts read them
-from environment variables:
+wasmdroid is an independent open-source project. It is not affiliated with, endorsed or sponsored by Google LLC, the LineageOS project or microG. Android and Google Play are trademarks of Google LLC. See [Legal](https://wasmdroid.dev/legal).
 
-| Variable | What it is | Default |
-| --- | --- | --- |
-| `WASMDROID_ANDROID_KERNEL` | the built Android kernel bundle (`android-wasmdroid.wasm`) | required |
-| `WASMDROID_ANDROID_KERNEL_SHA256` | the sha256 that bundle must have | the line in `site/android-kernel.sha256` |
-| `WASMDROID_IMAGE_DIR` | folder with `android.erofs` and `android.id` | required (local server: `./image`) |
-| `KW_KERNEL` | the default kernel bundle (`default.wasm`) | required |
-| `KW_DISTROS` | the distros folder | required |
-| `KW_GL` | the GL build folder | required |
-| `WASMDROID_UNKERNEL` | the unkernel tree | `./unkernel` |
-| `TURNSTILE_KEY` | the public Turnstile site key for a deploy build | Cloudflare's test key |
-| `KW_WISP` | the page's Wisp server, the site's own `/wisp/` route (e.g. `wss://wasmdroid.dev/wisp/`) | none: no internet |
-| `RELAY_BIN_DIR` | the relay programs and their `SHA256SUMS` (`relay/build.sh OUT`); the scripts must pin these sums | required |
-| `DISTRO_URL` | the image's path on the site (a deploy names it by image id) | `/files/distros/android.erofs` |
-| `SITE_DIR` | where the site is assembled | `site/dist` |
-| `BUILD_LOG` | the build log | `logs/build-site.log` |
-| `PREV_SITE` | the previous deploy folder, whose kept releases stay in the site (see Releases below) | none: only this release |
-| `RELEASE_DATE` | the release's day in `releases.json` (`YYYY-MM-DD`) | today (UTC); a rebuild of a kept release keeps its day |
-| `REMAP_JSON` | the served image's chunk map, which the built page must carry | `$WASMDROID_IMAGE_DIR/android.erofs.remap.json` when it exists |
-| `SET_DIR` | the snapshot sets: `<resolution>/<look>/home.kwsnap.gz` and `data.kwsparse.gz` | `./set` |
-| `SET_PREFIX` | the sets' path in the bucket and on the site (`upload.sh`, `smoke.sh`); the page reads its sets under `lineage/v6`, so set `SET_PREFIX=lineage/v6` | `lineage/v5` |
-| `IMAGE_FILE` | local server: the image file | `$WASMDROID_IMAGE_DIR/android.erofs` |
-| `PORT` | local server port | `8497` |
-| `STOP`, `DELAY_MS`, `COOKIE_MAX_AGE`, `READ_LOG` | local server test knobs (daily-stop answer, delay, cookie age, read log file) | off |
-| `WRANGLER_BIN` | the wrangler executable | `wrangler` on PATH |
+For the wasmdroid mascot, where it is modelled on the Android robot: The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/).
 
-1. `relay/build.sh OUT` builds the local relay's programs (Go 1.26.4) into a folder outside the repo: `RELAY_BIN_DIR`.
-2. `site/build-site.sh` builds the page and assembles `site/dist` (see Releases below), with the relay's scripts at
-   `/relay.sh` and `/relay.ps1` and its programs under `/relay/`.
-3. `local/local.sh up` serves it locally on 127.0.0.1 (with `SET_DIR` and `WASMDROID_IMAGE_DIR` set).
-4. `deploy/upload.sh` uploads the image and the snapshot sets to R2.
-5. `deploy/secrets.sh worker/wrangler.jsonc` sets the Worker's secrets (`WISP_KEY` too when `WISP_KEY_FILE` names
-   the Wisp server's key file), then `deploy/wr.sh deploy`.
-6. `deploy/smoke.sh <base URL> <image path>` checks the deployed site from outside.
-
-Releases: each release of the page is a folder of the site. Its id is `RELEASE` in `unkernel/web/src/releases.ts`;
-`site/build-site.sh` builds the page for `/<id>/` and puts it, what it loads and the kernel in `site/dist/<id>/`. `/` is
-a copy of the latest release's page, and `/releases.json` lists the kept releases, latest last, with the build each one
-runs. A saved phone continues only on a page of its own build, so a deploy keeps the earlier releases: `PREV_SITE` is
-the previous deploy folder (apart from `SITE_DIR`: neither may hold the other), and each release its `releases.json`
-lists is copied from it. A rebuild of a listed release (a page-only fix) must have the same build and memory; it keeps
-that release's old files, which tabs opened before the deploy still load, and its day, unless `RELEASE_DATE` gives
-one. Without `PREV_SITE` the site holds only this release. With `REMAP_JSON` the build fails unless the page carries
-that chunk map. After the assembly the script checks that `releases.json` names this build and that `/` loads the
-latest release's files. `node --test site/site-keep.test.mjs` tests the assembly and the chunk map check.
-
-For a Run it locally release, build the page with `KW_WASMDROID_LOCAL=1` (the page's texts for a local run),
-the phones' manifests in `unkernel/web/public/lineage/v6/`, `KW_WISP=ws://127.0.0.1:8497/wisp/` and `DISTRO_URL`
-naming the image by the first 16 hex digits of its SHA-256 (`/files/distros/android-<16 hex digits>.erofs`). Then
-`node local/make-release.mjs --tag TAG --site SITE --image FILE --sets SETS --out OUT` puts the release's files and
-their `SHA256SUMS` in `OUT` (the page without the private relay's files) and writes `local/release.json`.
-`node --test local/*.test.mjs` tests the local run's relay (`local/wisp.mjs`).
-
-The deploy scripts read the Cloudflare token, account id, R2 keys and Turnstile secret from
-`~/.config/wasmdroid/cloudflare.env` and never print them. The snapshot sets are made with test tools that are not in
-this repo yet.
-
-The internet: the Worker's `/wisp/` route takes the page's WebSocket only with the session cookie and the site's own
-Origin, then passes it to the Wisp server (`https://wisp.wasmdroid.dev/wisp/` in `worker/worker.mjs`) with the
-`X-Wisp-Key` header and the visitor's address in `X-Real-IP` (IPv6 by /64). The Wisp server itself is not in this
-repo: wisp-server-python behind Caddy, which checks the key; per-visitor limits, no UDP, and a firewall that lets it
-reach only public addresses on web ports.
-
-A private relay: `relay/` is a small Wisp server for one's own computer, so the phone's internet goes through that
-computer's connection (TCP and UDP, no per-visitor limit). `curl -fsSL https://wasmdroid.dev/relay.sh | sh` (or
-`irm https://wasmdroid.dev/relay.ps1 | iex` on Windows) fetches the program for that computer, checks its SHA-256 and
-runs it on 127.0.0.1; it takes wasmdroid's page only and refuses that computer and its local network. Nothing to
-install first: no Python.
-
-## License
-
-MIT for this repo (see `LICENSE`). The relay's programs also carry Go's standard library (BSD-3-Clause) and
-[github.com/coder/websocket](https://github.com/coder/websocket) (ISC): `relay/LICENSES.md`. The `unkernel` submodule
-keeps its own licenses: GPL-2.0-or-later unless a file says otherwise, GPL-2.0-only for the Linux kernel patches, and
-MIT for the JavaScript SDK and the page (`js/`, `web/`).
+MIT for this repo (see `LICENSE`). The relay's programs also carry Go's standard library (BSD-3-Clause), the Go
+modules that `relay/LICENSES.md` lists ([github.com/coder/websocket](https://github.com/coder/websocket) (ISC),
+[github.com/pion/webrtc](https://github.com/pion/webrtc) and its modules (MIT), and one more under BSD-3-Clause), and
+the mascot. The `unkernel` submodule keeps its own licenses: GPL-2.0-or-later unless a file says otherwise,
+GPL-2.0-only for the Linux kernel patches, and MIT for the JavaScript SDK and the page (`js/`, `web/`).
 The Android images that the site serves, one per Android version, hold LineageOS and six F-Droid apps (Calculator, Notes and File Manager from Fossify, Etar, Fennec F-Droid and Aurora Store) and microG, each under its own license. [Legal](https://wasmdroid.dev/legal) lists the sources of each version.
