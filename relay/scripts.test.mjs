@@ -50,7 +50,7 @@ const goInt = (name) => Number(one(MAIN, new RegExp(`^\\t${name}\\s+= (\\d+)$`, 
 
 /** The page's RELAY_SCRIPT_SAYS, RELAY_LOCAL and relayCommand(os, host), read from its text file. */
 function pageWords() {
-	const local = one(PAGE, /^export const RELAY_LOCAL = "([^"]*)";$/m, "RELAY_LOCAL");
+	const local = one(PAGE, /^export const RELAY_LOCAL = `([^`]*)`;$/m, "RELAY_LOCAL").replaceAll("${RELAY_PORT}", one(PAGE, /^export const RELAY_PORT = (\d+);$/m, "RELAY_PORT"));
 	const arr = one(PAGE, /^export const RELAY_SCRIPT_SAYS: readonly string\[\] = \[\n([^]*?)\n\];$/m, "RELAY_SCRIPT_SAYS");
 	const says = [...arr.matchAll(/^\t(?:"([^"\\]*)"|`([^`\\]*)`),$/gm)].map((m) => m[1] ?? m[2].replaceAll("${RELAY_LOCAL}", local));
 	assert.equal(says.length, arr.split("\n").length, "every line a plain string or a template with RELAY_LOCAL only");
