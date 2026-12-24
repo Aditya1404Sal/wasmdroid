@@ -495,6 +495,34 @@ func TestOpenPhoneChecksTheName(t *testing.T) {
 	}
 }
 
+// A lite phone runs at 480p: lite with another screen is bad_target and opens no tab; lite with no screen asked opens
+// a 480p tab; without lite the default screen stays as it is.
+func TestOpenPhoneLiteIs480p(t *testing.T) {
+	const liteScreenRule = "a lite phone runs at 480p only: leave screen out or ask for 480p"
+	ch := newChain(t, true)
+	for _, screen := range []string{"1440p", "1080p", "720p"} {
+		_, ph, err := ch.open(map[string]any{"name": "small " + screen, "lite": true, "screen": screen})
+		if ph != nil || code(err) != "bad_target" || err.Text != liteScreenRule {
+			t.Errorf("%s: %v %+v", screen, ph, err)
+		}
+	}
+	if n := len(ch.rig.runs()); n != 0 {
+		t.Fatalf("%d tabs opened", n)
+	}
+	data, ph, err := ch.open(map[string]any{"name": "small", "lite": true})
+	ready(t, data, ph, err)
+	urls := ch.rig.runs()
+	if url := urls[0][len(urls[0])-1]; !strings.Contains(url, "android=17&new=1&agent=1&screen=480&lite=1&") {
+		t.Errorf("lite with no screen: %s", url)
+	}
+	data, ph, err = ch.open(map[string]any{"name": "big"})
+	ready(t, data, ph, err)
+	urls = ch.rig.runs()
+	if url := urls[1][len(urls[1])-1]; !strings.Contains(url, "android=17&new=1&agent=1&screen=1080&") || strings.Contains(url, "lite=1") {
+		t.Errorf("no lite: %s", url)
+	}
+}
+
 // An old relay (v0.0.2) answers 403 to the program's upgrade and 426 to a plain request; a new one with another
 // version is old too; a port nobody listens on is no relay.
 func TestOpenOldRelay(t *testing.T) {

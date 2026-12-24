@@ -72,8 +72,8 @@
 			"properties": {
 				"name": {"type": "string", "maxLength": 40, "description": "Your phone's name: letters, digits, spaces, dashes and underscores. Without one, the phone gets a made-up name."},
 				"android": {"type": "string", "enum": ["15", "16", "17"], "default": "17", "description": "The Android version."},
-				"lite": {"type": "boolean", "default": false, "description": "A lighter phone that needs less memory (Android 17 only)."},
-				"screen": {"type": "string", "enum": ["1440p", "1080p", "720p", "480p"], "default": "1080p", "description": "The screen's size."},
+				"lite": {"type": "boolean", "default": false, "description": "A lighter phone that needs less memory (Android 17 only, at 480p)."},
+				"screen": {"type": "string", "enum": ["1440p", "1080p", "720p", "480p"], "default": "1080p", "description": "The screen's size; a lite phone runs at 480p only, its default."},
 				"fresh": {"type": "boolean", "default": false, "description": "A new phone: a name that is taken answers name_taken."}
 			},
 			"additionalProperties": false

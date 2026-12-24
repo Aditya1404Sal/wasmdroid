@@ -195,10 +195,11 @@ func (o *Opened) allow(ctx context.Context) *AgentErr {
 
 var screenSizes = map[string]string{"1440p": "1440", "1080p": "1080", "720p": "720", "480p": "480"}
 
-// The rules of open_phone's arguments, which the relay checks too.
+// The rules of open_phone's arguments, which the relay checks too (the page checks the screen of a lite phone).
 const (
-	nameRule = "a phone's name is 1 to 40 letters, digits, spaces, dashes and underscores, not only spaces: choose another name"
-	liteRule = "a lite phone is Android 17 only: set android to 17 or lite to false"
+	nameRule       = "a phone's name is 1 to 40 letters, digits, spaces, dashes and underscores, not only spaces: choose another name"
+	liteRule       = "a lite phone is Android 17 only: set android to 17 or lite to false"
+	liteScreenRule = "a lite phone runs at 480p only: leave screen out or ask for 480p"
 )
 
 // Open is open_phone: the phone of that name, or a new one in a new tab. It answers ready with the phone, or starting
@@ -207,8 +208,15 @@ func (o *Opened) Open(ctx context.Context, args json.RawMessage, progress func(s
 	a := struct {
 		Name, Android, Screen string
 		Lite, Fresh           bool
-	}{Android: "17", Screen: "1080p"}
+	}{Android: "17"}
 	json.Unmarshal(args, &a)
+	// A lite phone with no screen asked is 480p; a full one keeps the default.
+	if a.Screen == "" {
+		a.Screen = "1080p"
+		if a.Lite {
+			a.Screen = "480p"
+		}
+	}
 	name := strings.TrimSpace(a.Name)
 	if (a.Name != "" || name != "") && !phoneNameRe.MatchString(name) {
 		return nil, nil, agentErr("bad_target", nameRule)
@@ -219,6 +227,9 @@ func (o *Opened) Open(ctx context.Context, args json.RawMessage, progress func(s
 	screen, ok := screenSizes[a.Screen]
 	if !ok {
 		return nil, nil, agentErr("bad_target", "screen is 1440p, 1080p, 720p or 480p")
+	}
+	if a.Lite && screen != "480" {
+		return nil, nil, agentErr("bad_target", liteScreenRule)
 	}
 	req := openReq{V: openV, Name: name, Android: a.Android, Lite: a.Lite, Screen: screen, Fresh: a.Fresh}
 	key := strings.ToLower(name)
