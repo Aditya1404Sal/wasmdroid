@@ -575,15 +575,238 @@ test("/share/ good: idFromName(room) and the room's fetch get the request, its a
 	assert.equal(rooms.request, request);
 });
 
+const wrangler = (name) => {
+	const text = readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
+	return JSON.parse(text.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n"));
+};
+
 test("wrangler.jsonc runs the Worker first for /share/* and binds ROOMS, SHARE_MAKE, SHARE_JOIN, SHARE_BACK", () => {
-	const text = readFileSync(new URL("./wrangler.jsonc", import.meta.url), "utf8");
-	const config = JSON.parse(text.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n"));
-	assert.deepEqual(config.assets.run_worker_first, ["/session", "/wisp/", "/share/*", "/files/*", "/lineage/*", "!/lineage/*.json", "!/lineage/**/*.json"]);
-	assert.deepEqual(config.durable_objects, { bindings: [{ name: "ROOMS", class_name: "ShareRoom" }] });
-	assert.deepEqual(config.migrations, [{ tag: "share-1", new_sqlite_classes: ["ShareRoom"] }]);
-	assert.deepEqual(config.ratelimits, [
+	const config = wrangler("wrangler.jsonc");
+	assert.deepEqual(config.assets.run_worker_first.filter((p) => p !== "/link/*"), ["/session", "/wisp/", "/share/*", "/files/*", "/lineage/*", "!/lineage/*.json", "!/lineage/**/*.json"]);
+	assert.deepEqual(config.durable_objects.bindings[0], { name: "ROOMS", class_name: "ShareRoom" });
+	assert.deepEqual(config.migrations[0], { tag: "share-1", new_sqlite_classes: ["ShareRoom"] });
+	assert.deepEqual(config.ratelimits.filter((r) => r.name.startsWith("SHARE_")), [
 		{ name: "SHARE_MAKE", namespace_id: "2001", simple: { limit: 5, period: 60 } },
 		{ name: "SHARE_JOIN", namespace_id: "2002", simple: { limit: 20, period: 60 } },
 		{ name: "SHARE_BACK", namespace_id: "2003", simple: { limit: 20, period: 60 } },
 	]);
+});
+
+// --- /link/ ---
+
+// LINKS records as ROOMS does; the limits allow `max` per key (null: always), as a minute of Cloudflare's would.
+function linkEnv({ max = {}, success = true } = {}) {
+	const counting = (n) => {
+		const keys = [];
+		const seen = new Map();
+		return {
+			keys,
+			async limit(options) {
+				assert.deepEqual(Object.keys(options), ["key"]);
+				keys.push(options.key);
+				seen.set(options.key, (seen.get(options.key) ?? 0) + 1);
+				return { success: success && (n == null || seen.get(options.key) <= n) };
+			},
+		};
+	};
+	return { LINKS: fakeRooms(), ROOMS: fakeRooms(), LINK_OPEN: counting(max.open), LINK_JOIN: counting(max.join), LINK_BACK: counting(max.back) };
+}
+
+const AGENT_IP = "198.51.100.23";
+
+/** A /link/ request: side=page sends the site's Origin and the cookie unless told otherwise; side=agent neither. */
+async function link(target, { method = "GET", headers = {}, cookie, env = linkEnv(), agent = /side=agent/.test(target) } = {}) {
+	const h = new Headers();
+	const base = agent ? { upgrade: "websocket", connection: "Upgrade", "cf-connecting-ip": AGENT_IP } : { upgrade: "websocket", connection: "Upgrade", origin: SITE };
+	for (const [name, value] of Object.entries({ ...base, ...headers })) if (value !== null) h.set(name, value);
+	const c = cookie === undefined ? (agent ? null : validCookie()) : cookie;
+	if (c !== null) h.set("cookie", c);
+	const request = new Request(`${SITE}${target}`, { method, headers: h });
+	const res = await worker.fetch(request, { COOKIE_KEY, ...env });
+	return { res, request, env };
+}
+const spent = (env) => [env.LINK_OPEN, env.LINK_JOIN, env.LINK_BACK].flatMap((l) => l.keys).length;
+
+test("linkRefusal: side=page needs GET, a WebSocket, the site's Origin and the cookie; 5 opens and 20 comebacks a minute per session", async () => {
+	const open = `/link/${ROOM}?side=page`;
+	const cases = [
+		[403, { cookie: null }],
+		[403, { cookie: `wd=${mint(now() - 1)}` }],
+		[403, { cookie: `wd=${mint(now() + 3600, "11".repeat(32))}` }],
+		[403, { headers: { origin: "https://evil.example" } }],
+		[403, { headers: { origin: "" } }],
+		[403, { headers: { origin: null } }],
+		[426, { headers: { upgrade: null, connection: null } }],
+		[426, { headers: { upgrade: "h2c" } }],
+		[405, { method: "POST" }],
+		[405, { method: "HEAD" }],
+	];
+	for (const [status, init] of cases) {
+		const what = `${status} ${JSON.stringify(init)}`;
+		const { res, env } = await link(open, init);
+		assert.equal(res.status, status, what);
+		assert.equal(res.headers.get("x-wasmdroid"), "1", what);
+		if (status === 405) assert.equal(res.headers.get("allow"), "GET", what);
+		assert.deepEqual([env.LINKS.calls, env.ROOMS.calls], [[], []], what);
+		assert.equal(spent(env), 0, what);
+	}
+	// Opens spend LINK_OPEN, comebacks LINK_BACK, keyed by the cookie's part after the dot.
+	const value = mint(now() + 3600);
+	const sig = value.split(".")[1];
+	const env = linkEnv({ max: { open: 5, back: 20 } });
+	const statuses = async (target, n, cookie = `a=b; wd=${value}`) => {
+		const out = [];
+		for (let i = 0; i < n; i++) out.push((await link(target, { cookie, env })).res.status);
+		return out;
+	};
+	assert.deepEqual(await statuses(open, 6), [200, 200, 200, 200, 200, 429]);
+	assert.deepEqual(await statuses(`${open}&back=0`, 1), [429]);
+	const back = `${open}&back=1&token=${TOKEN}`;
+	assert.deepEqual(await statuses(back, 21), [...Array(20).fill(200), 429]);
+	assert.deepEqual(new Set(env.LINK_OPEN.keys), new Set([sig]));
+	assert.deepEqual(new Set(env.LINK_BACK.keys), new Set([sig]));
+	assert.deepEqual(env.LINK_JOIN.keys, []);
+	// Another session has its own minute.
+	assert.deepEqual(await statuses(open, 1, `wd=${mint(now() + 3601)}`), [200]);
+	assert.equal(env.LINKS.calls.filter(([k]) => k === "fetch").length, 5 + 20 + 1);
+});
+
+test("linkRefusal: side=agent with any Origin header is 403; without one and without a cookie it passes; 20 joins and 20 comebacks a minute per address", async () => {
+	const join = `/link/${ROOM}?side=agent`;
+	const cases = [
+		[403, { headers: { origin: SITE } }],
+		[403, { headers: { origin: "https://evil.example" } }],
+		[403, { headers: { origin: "" } }],
+		[403, { headers: { origin: "null" } }],
+		[403, { headers: { origin: SITE }, cookie: validCookie() }],
+		[426, { headers: { upgrade: null, connection: null } }],
+		[405, { method: "POST" }],
+		[405, { method: "HEAD" }],
+	];
+	for (const [status, init] of cases) {
+		const what = `${status} ${JSON.stringify(init)}`;
+		const { res, env } = await link(join, init);
+		assert.equal(res.status, status, what);
+		assert.equal(res.headers.get("x-wasmdroid"), "1", what);
+		assert.deepEqual(env.LINKS.calls, [], what);
+		assert.equal(spent(env), 0, what);
+	}
+	// No Origin and no cookie: it passes, keyed by the visitor address (an IPv6 one by its /64).
+	const env = linkEnv({ max: { join: 20, back: 20 } });
+	const statuses = async (target, n, ip = AGENT_IP) => {
+		const out = [];
+		for (let i = 0; i < n; i++) out.push((await link(target, { env, headers: { "cf-connecting-ip": ip } })).res.status);
+		return out;
+	};
+	assert.deepEqual(await statuses(join, 21), [...Array(20).fill(200), 429]);
+	const back = `${join}&back=1&token=${TOKEN}`;
+	assert.deepEqual(await statuses(back, 21), [...Array(20).fill(200), 429]);
+	assert.deepEqual(new Set(env.LINK_JOIN.keys), new Set([AGENT_IP]));
+	assert.deepEqual(new Set(env.LINK_BACK.keys), new Set([AGENT_IP]));
+	assert.deepEqual(env.LINK_OPEN.keys, []);
+	assert.deepEqual(await statuses(join, 1, "2001:db8:1:2:3:4:5:6"), [200]);
+	assert.equal(env.LINK_JOIN.keys.at(-1), "2001:db8:1:2::/64");
+	// A cookie is not looked at.
+	assert.equal((await link(join, { cookie: validCookie() })).res.status, 200);
+	// No visitor address: unavailable, nothing spent.
+	const none = await link(join, { headers: { "cf-connecting-ip": null } });
+	assert.equal(none.res.status, 503);
+	assert.equal(spent(none.env), 0);
+});
+
+test("linkRefusal: another side 400, a bad room id 404, no LINKS or limiter 503", async () => {
+	const cases = [
+		[400, `/link/${ROOM}?side=send`, {}],
+		[400, `/link/${ROOM}?side=get`, { agent: true }],
+		[400, `/link/${ROOM}`, {}],
+		[400, `/link/${ROOM}?side=`, { agent: true }],
+		[404, `/link/${ROOM.slice(1)}?side=page`, {}],
+		[404, `/link/${ROOM.toUpperCase()}?side=page`, {}],
+		[404, `/link/${ROOM}/?side=agent`, {}],
+		[404, "/link/../x?side=page", {}],
+		[404, "/link/%2e%2e%2fx?side=agent", {}],
+		[404, `/link/${ROOM}0?side=agent`, {}],
+	];
+	for (const [status, target, init] of cases) {
+		const what = `${status} ${target}`;
+		const { res, env } = await link(target, init);
+		assert.equal(res.status, status, what);
+		assert.equal(res.headers.get("x-wasmdroid"), "1", what);
+		assert.deepEqual([env.LINKS.calls, env.ROOMS.calls], [[], []], what);
+		assert.equal(spent(env), 0, what);
+	}
+	const missing = [
+		["side=page", { LINKS: undefined }],
+		["side=page", { LINK_OPEN: undefined }],
+		[`side=page&back=1&token=${TOKEN}`, { LINK_BACK: undefined }],
+		["side=agent", { LINKS: undefined }],
+		["side=agent", { LINK_JOIN: undefined }],
+		[`side=agent&back=1&token=${TOKEN}`, { LINK_BACK: undefined }],
+	];
+	for (const [query, gone] of missing) {
+		const what = `${query} ${Object.keys(gone)}`;
+		const env = { ...linkEnv(), ...gone };
+		const { res } = await link(`/link/${ROOM}?${query}`, { env });
+		assert.equal(res.status, 503, what);
+		assert.equal(await res.text(), "unavailable\n", what);
+		assert.deepEqual(env.LINKS?.calls ?? [], [], what);
+		assert.equal([env.LINK_OPEN, env.LINK_JOIN, env.LINK_BACK].flatMap((l) => l?.keys ?? []).length, 0, what);
+	}
+	// A limit that says no: 429.
+	for (const query of ["side=page", "side=agent"]) {
+		const { res, env } = await link(`/link/${ROOM}?${query}`, { env: linkEnv({ success: false }) });
+		assert.equal(res.status, 429, query);
+		assert.deepEqual(env.LINKS.calls, [], query);
+	}
+});
+
+test("route: /link/<32 hex> goes to LINKS by its id, and /share/ and every other route answer as before", async () => {
+	for (const target of [`/link/${ROOM}?side=page`, `/link/${ROOM}?side=agent&back=1&token=${TOKEN}`]) {
+		const { res, request, env } = await link(target);
+		assert.equal(res, env.LINKS.answer, target);
+		assert.deepEqual(env.LINKS.calls, [["id", ROOM], ["fetch", target]], target);
+		assert.equal(env.LINKS.request, request, target);
+		assert.deepEqual(env.ROOMS.calls, [], target);
+	}
+	// The share still goes to ROOMS, never to LINKS.
+	const env = linkEnv();
+	const { res } = await share(`/share/${ROOM}?side=send`, { env: { LINKS: env.LINKS } });
+	assert.equal(await res.text(), "room");
+	assert.deepEqual(env.LINKS.calls, []);
+	// Paths that only start like it are files, as before: 404 from the file routes, no room called.
+	for (const target of ["/link", `/links/${ROOM}?side=page`, `/linkx/${ROOM}`]) {
+		const { res: r, env: e } = await link(target);
+		assert.equal(r.status, 404, target);
+		assert.equal(await r.text(), "not found\n", target);
+		assert.deepEqual([e.LINKS.calls, e.ROOMS.calls], [[], []], target);
+	}
+	// The other routes answer as they did.
+	assert.equal((await call(SNAP)).res.status, 200);
+	assert.equal((await call(SNAP, { cookie: null })).res.status, 403);
+	assert.equal((await call("/lineage/set.json", { cookie: null })).res.status, 200);
+	assert.equal((await call("/session")).res.status, 405);
+	assert.equal((await call("/nothing")).res.status, 404);
+});
+
+test("wrangler.jsonc binds LINKS, the three limiters in their namespaces and the link-1 migration, and run /link/* first", async () => {
+	const mod = await import("./worker.mjs");
+	assert.equal(typeof mod.LinkRoom, "function");
+	assert.equal(typeof mod.ShareRoom, "function");
+	for (const [name, ns] of [["wrangler.jsonc", "200"]]) {
+		const config = wrangler(name);
+		assert.deepEqual(config.assets.run_worker_first, ["/session", "/wisp/", "/share/*", "/link/*", "/files/*", "/lineage/*", "!/lineage/*.json", "!/lineage/**/*.json"], name);
+		assert.deepEqual(config.durable_objects, { bindings: [{ name: "ROOMS", class_name: "ShareRoom" }, { name: "LINKS", class_name: "LinkRoom" }] }, name);
+		assert.deepEqual(config.migrations, [
+			{ tag: "share-1", new_sqlite_classes: ["ShareRoom"] },
+			{ tag: "link-1", new_sqlite_classes: ["LinkRoom"] },
+		], name);
+		assert.deepEqual(config.ratelimits, [
+			{ name: "SHARE_MAKE", namespace_id: `${ns}1`, simple: { limit: 5, period: 60 } },
+			{ name: "SHARE_JOIN", namespace_id: `${ns}2`, simple: { limit: 20, period: 60 } },
+			{ name: "SHARE_BACK", namespace_id: `${ns}3`, simple: { limit: 20, period: 60 } },
+			{ name: "LINK_OPEN", namespace_id: `${ns}4`, simple: { limit: 5, period: 60 } },
+			{ name: "LINK_JOIN", namespace_id: `${ns}5`, simple: { limit: 20, period: 60 } },
+			{ name: "LINK_BACK", namespace_id: `${ns}6`, simple: { limit: 20, period: 60 } },
+		], name);
+	}
 });

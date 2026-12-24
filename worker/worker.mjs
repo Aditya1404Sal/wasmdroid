@@ -5,6 +5,8 @@
 // the cookie is not bound to an IP address.
 // /share/<room>: a share's room socket, passed to its Durable Object (share-room.mjs) after the share checks. The Worker
 // sees only the room id, never the link's secret it comes from, and keeps nothing.
+// /link/<room>: an AI link's room socket, passed to its Durable Object (link-room.mjs) after the link checks: the page
+// with the site's Origin and the cookie, the agent's program with no Origin at all (so no web page can be it).
 
 // The image: v1's name, or one named by its image id, so that two releases' images can share the bucket.
 const IMAGE_PATH = /^\/files\/(distros\/android(?:-[0-9a-f]{16})?\.erofs)$/;
@@ -169,6 +171,42 @@ export async function shareRefusal(request, env) {
 	return null;
 }
 
+/** The room id of a /link/ path, else null. */
+export function linkRoomOf(pathname) {
+	return /^\/link\/([0-9a-f]{32})$/.exec(pathname)?.[1] ?? null;
+}
+
+/**
+ * A refusal for a /link/ request, else null. side=page needs the site's Origin and the cookie, and each session may
+ * open 5 and come back 20 times a minute; side=agent needs no Origin header (every browser sends one) and no cookie,
+ * and each address may join 20 and come back 20 times a minute.
+ */
+export async function linkRefusal(request, env) {
+	const method = request.method;
+	if (method !== "GET") return fail(405, "GET only", method, { allow: "GET" });
+	if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return fail(426, "websocket only", method);
+	const url = new URL(request.url);
+	const side = url.searchParams.get("side");
+	if (side !== "page" && side !== "agent") return fail(400, "bad side", method);
+	const origin = request.headers.get("origin");
+	let key;
+	if (side === "page") {
+		if (origin !== url.origin) return fail(403, "forbidden", method);
+		key = await sessionOf(request, env);
+		if (!key) return fail(403, "forbidden", method);
+	} else if (origin !== null) return fail(403, "forbidden", method);
+	if (!linkRoomOf(url.pathname)) return fail(404, "not found", method);
+	const back = url.searchParams.get("back") === "1";
+	const limit = back ? env.LINK_BACK : side === "page" ? env.LINK_OPEN : env.LINK_JOIN;
+	if (side === "agent") {
+		const ip = request.headers.get("cf-connecting-ip")?.trim();
+		key = ip ? limitKey(ip) : null;
+	}
+	if (!env.LINKS || !limit || !key) return fail(503, "unavailable", method);
+	if (!(await limit.limit({ key })).success) return fail(429, "too many", method);
+	return null;
+}
+
 /** Files that need the cookie: the image, and everything under /lineage except json. */
 function needsSession(pathname) {
 	return pathname.startsWith("/files/") || (pathname.startsWith("/lineage/") && !pathname.endsWith(".json"));
@@ -241,6 +279,9 @@ export default {
 		if (pathname.startsWith("/share/")) {
 			return (await shareRefusal(request, env)) ?? env.ROOMS.get(env.ROOMS.idFromName(roomOf(pathname))).fetch(request);
 		}
+		if (pathname.startsWith("/link/")) {
+			return (await linkRefusal(request, env)) ?? env.LINKS.get(env.LINKS.idFromName(linkRoomOf(pathname))).fetch(request);
+		}
 		if (method !== "GET" && method !== "HEAD") return fail(405, "GET or HEAD only", method, { allow: "GET, HEAD" });
 		if (needsSession(pathname) && !(await hasSession(request, env))) return fail(403, "forbidden", method);
 		const key = keyFor(pathname);
@@ -291,3 +332,4 @@ export default {
 };
 
 export { ShareRoom } from "./share-room.mjs";
+export { LinkRoom } from "./link-room.mjs";

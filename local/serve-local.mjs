@@ -16,7 +16,12 @@
 // not in /__log. /__share (local only) plays the network or an attacker: ?join=MS, tamper=hello|sdp for the next room a
 // send opens; close=send|get drops that side's sockets in every live room now. SHARE_LOG (env file): a line per connect and
 // per message (time, the room's first 8, side, type), no contents, no addresses. V = env V_DIR, else the unkernel submodule;
-// it is loaded at the first /share/ upgrade, so local/run.mjs (no Share) needs no submodule.
+// it is loaded at the first /share/ or /link/ upgrade, so local/run.mjs (no Share) needs no submodule.
+// /ai: the page an AI link opens (ai.html), as Workers static assets serve it.
+// /link/<room>: an AI link's room as the Worker and its Durable Object run it: worker.mjs's linkRefusal (no rate limits;
+// the agent's address is its socket's), then one link-room.mjs Link per room id in memory, ice [] (no STUN). A socket
+// whose peer half-closes is ended at once, so a killed program's `gone` comes at once. A Link with no socket and no
+// timer goes. /link/ requests are not in /__log; SHARE_LOG gets their connects and message types too.
 // Run alone (local.sh) it takes its settings from the environment; local/run.mjs imports serveLocal().
 import http from "node:http";
 import { createHmac, randomBytes } from "node:crypto";
@@ -24,8 +29,9 @@ import { appendFileSync, createReadStream, existsSync, readFileSync, statSync } 
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Readable } from "node:stream";
-import worker, { roomOf, shareRefusal } from "../worker/worker.mjs";
+import worker, { roomOf, shareRefusal, linkRoomOf, linkRefusal } from "../worker/worker.mjs";
 import { Room, STALL_MS } from "../worker/share-room.mjs";
+import { Link } from "../worker/link-room.mjs";
 import { fileBucket } from "../worker/file-bucket.mjs";
 import { acceptWisp } from "./wisp.mjs";
 
@@ -89,6 +95,8 @@ export function localFileFor(image, sets) {
 const SHARE_LOG = process.env.SHARE_LOG ?? "";
 const allow = { limit: async () => ({ success: true }) };
 const shareEnv = { COOKIE_KEY, ROOMS: "serve-local", SHARE_MAKE: allow, SHARE_JOIN: allow, SHARE_BACK: allow };
+// AI links. LINKS only passes linkRefusal's check: each server's Links (serveLocal) take the request.
+const linkEnv = { COOKIE_KEY, LINKS: "serve-local", LINK_OPEN: allow, LINK_JOIN: allow, LINK_BACK: allow };
 
 function shareLog(id, side, what) {
 	if (SHARE_LOG) appendFileSync(SHARE_LOG, `${new Date().toISOString()} ${id.slice(0, 8)} ${side} ${what}\n`);
@@ -161,6 +169,21 @@ function refuseUpgrade(raw, status) {
 	raw.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status] ?? ""}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`);
 }
 
+/** A /link/ request as the Worker gets it, with the socket's address as Cloudflare's visitor address. */
+function linkRequest(req, url) {
+	const headers = headersOf(req);
+	headers.set("cf-connecting-ip", req.socket.remoteAddress ?? HOST);
+	return new Request(url, { method: req.method, headers });
+}
+
+/** A /link/ request without a WebSocket upgrade: the Worker's refusal (405 or 426). */
+async function linkPlain(req, res, port) {
+	const url = urlOn(req, port);
+	const r = (url && (await linkRefusal(linkRequest(req, url), linkEnv))) ?? new Response("websocket only\n", { status: 426 });
+	res.writeHead(r.status, Object.fromEntries(r.headers));
+	res.end(req.method === "HEAD" ? undefined : await r.text());
+}
+
 /** A /share/ request without a WebSocket upgrade: the Worker's refusal (405 or 426). */
 async function sharePlain(req, res, port) {
 	const url = urlOn(req, port);
@@ -186,6 +209,7 @@ export function serveLocal({ site, sets, image, port = 8497, bucket, relayLog } 
 	let own = [];
 	const rooms = new Map(); // room id -> { room, tamper, helloDone, conns: Set<{ side, raw }> }
 	let nextRoom = {}; // /__share's join and tamper, for the next room a send opens
+	const links = new Map(); // room id -> { link, socks: Set, timers: Set }
 
 	async function openSession(req, res) {
 		if (req.method !== "POST") return reply(res, 405, "POST only\n", "text/plain; charset=utf-8", { allow: "POST" });
@@ -245,6 +269,8 @@ export function serveLocal({ site, sets, image, port = 8497, bucket, relayLog } 
 	function sendStatic(req, res, pathname) {
 		// The android page is also reachable at /android.html (the unkernel test tools use that path).
 		if (pathname === "/android.html") pathname = "/";
+		// The page an AI link opens: Workers static assets serve ai.html at /ai.
+		if (pathname === "/ai") pathname = "/ai.html";
 		const hit = existsSync(SITE) ? staticFile(pathname) : null;
 		const base = { ...siteHeaders(pathname) };
 		if (!hit || (req.method !== "GET" && req.method !== "HEAD")) {
@@ -336,6 +362,77 @@ export function serveLocal({ site, sets, image, port = 8497, bucket, relayLog } 
 		if (made && sock.closed && rooms.get(id) === rec) rooms.delete(id);
 	}
 
+	/** A Link with no socket and no pending timer holds nothing: it goes. */
+	function dropIdle(id, rec) {
+		if (!rec.socks.size && !rec.timers.size && links.get(id) === rec) links.delete(id);
+	}
+
+	function linkOf(id) {
+		const known = links.get(id);
+		if (known) return known;
+		const rec = { link: null, socks: new Set(), timers: new Set() };
+		rec.link = new Link({
+			sockets: () => [...rec.socks],
+			now: () => Date.now(),
+			setTimer: (fn, ms) => {
+				const h = setTimeout(() => {
+					rec.timers.delete(h);
+					fn();
+					dropIdle(id, rec);
+				}, ms);
+				rec.timers.add(h);
+				return h;
+			},
+			clearTimer: (h) => {
+				if (rec.timers.delete(h)) clearTimeout(h);
+			},
+			ice: [],
+		});
+		links.set(id, rec);
+		return rec;
+	}
+
+	function onLinkMessage(rec, id, side, sock, buf) {
+		const text = buf.toString("utf8");
+		let msg = null;
+		try {
+			msg = JSON.parse(text);
+		} catch {}
+		shareLog(id, side, typeOf(msg));
+		rec.link.message(sock, text);
+	}
+
+	/** A /link/ upgrade: the Worker's checks, then its Link's connect with the query's side, back=1 and token. */
+	async function linkUpgrade(req, raw, head) {
+		raw.on("error", () => {});
+		const url = urlOn(req, port);
+		const status = url ? (await linkRefusal(linkRequest(req, url), linkEnv))?.status : 400;
+		if (status) return refuseUpgrade(raw, status);
+		const accept = await acceptWebSocket();
+		if (raw.destroyed) return;
+		const id = linkRoomOf(url.pathname), q = url.searchParams, side = q.get("side"), back = q.get("back") === "1";
+		const rec = linkOf(id);
+		shareLog(id, side, back ? "back" : "connect");
+		let att = null;
+		const sock = {
+			send: (text) => ws.send(Buffer.from(text, "utf8")),
+			close: (code) => ws.close(code),
+			serializeAttachment: (v) => {
+				att = structuredClone(v);
+			},
+			deserializeAttachment: () => structuredClone(att),
+		};
+		const ws = accept(req, raw, head, (buf) => onLinkMessage(rec, id, side, sock, buf), () => {
+			rec.socks.delete(sock);
+			rec.link.gone(sock);
+			dropIdle(id, rec);
+		});
+		// The http server's sockets are half-open: a peer's FIN alone ends nothing, so end ours and the close follows.
+		raw.on("end", () => raw.end());
+		rec.socks.add(sock);
+		rec.link.connect(sock, { side, back, token: q.get("token") });
+	}
+
 	/** /__share: join and tamper wait for the next room a send opens; close drops that side's live sockets now. */
 	function shareControl(url, res) {
 		const next = { ...nextRoom };
@@ -361,11 +458,11 @@ export function serveLocal({ site, sets, image, port = 8497, bucket, relayLog } 
 		reply(res, 200, JSON.stringify({ next: nextRoom, dropped }) + "\n", "application/json");
 	}
 
-	// Upgrades on /wisp/ and /share/ only; another path's is answered as a plain request (a Node without
+	// Upgrades on /wisp/, /share/ and /link/ only; another path's is answered as a plain request (a Node without
 	// shouldUpgradeCallback sends it to the upgrade handler, which refuses it).
 	const upgrades = (req) => {
 		const p = urlOn(req, port)?.pathname;
-		return p === "/wisp/" || !!p?.startsWith("/share/");
+		return p === "/wisp/" || !!p?.startsWith("/share/") || !!p?.startsWith("/link/");
 	};
 	const server = http.createServer({ shouldUpgradeCallback: upgrades }, async (req, res) => {
 		res.bytesSent = 0;
@@ -378,7 +475,7 @@ export function serveLocal({ site, sets, image, port = 8497, bucket, relayLog } 
 		}
 		try {
 			const url = new URL(req.url, `http://${HOST}:${port}`);
-			if (!url.pathname.startsWith("/__") && !url.pathname.startsWith("/share/")) {
+			if (!url.pathname.startsWith("/__") && !url.pathname.startsWith("/share/") && !url.pathname.startsWith("/link/")) {
 				if (!t0) t0 = Date.now();
 				const entry = { t: Date.now(), method: req.method, host: req.headers.host, url: req.url, range: req.headers.range ?? null, status: null };
 				res.on("close", () => { entry.status = res.statusCode; });
@@ -403,6 +500,7 @@ export function serveLocal({ site, sets, image, port = 8497, bucket, relayLog } 
 				return;
 			}
 			if (url.pathname.startsWith("/share/")) return await sharePlain(req, res, port);
+			if (url.pathname.startsWith("/link/")) return await linkPlain(req, res, port);
 			if (url.pathname === "/session" || url.pathname.startsWith("/lineage/") || url.pathname.startsWith("/files/")) return await sendWorker(req, res, url);
 			sendStatic(req, res, url.pathname);
 		} catch (e) {
@@ -416,6 +514,12 @@ export function serveLocal({ site, sets, image, port = 8497, bucket, relayLog } 
 		if (urlOn(req, port)?.pathname.startsWith("/share/")) {
 			return shareUpgrade(req, socket, head).catch((e) => {
 				console.error(`serve-local: a /share/ upgrade failed (${e?.name ?? "error"})`);
+				socket.destroy();
+			});
+		}
+		if (urlOn(req, port)?.pathname.startsWith("/link/")) {
+			return linkUpgrade(req, socket, head).catch((e) => {
+				console.error(`serve-local: a /link/ upgrade failed (${e?.name ?? "error"})`);
 				socket.destroy();
 			});
 		}
