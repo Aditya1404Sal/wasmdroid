@@ -246,7 +246,7 @@ func (o *Opened) Open(ctx context.Context, args json.RawMessage, progress func(s
 		if f := h.r.phoneFacts(); key != "" && strings.ToLower(f.Name) == key {
 			o.mu.Unlock()
 			if a.Fresh {
-				return nil, nil, busyErr("name_taken", "")
+				return nil, nil, busyErr("name_taken", "", true)
 			}
 			return readyData(f.Name, h.continued), h.r.phoneOf(), nil
 		}
@@ -439,7 +439,7 @@ func (o *Opened) open(ctx context.Context, p *pendingOpen, req openReq) *linkReq
 		case m.State == "waiting" || m.Why == "expired":
 			p.fail(agentErr("tab_waiting", "no tab claimed the phone within 2 minutes: ask your user to look at the tab (the human check, or the browser's local network question), then call open_phone again"))
 		case m.State == "busy":
-			p.fail(busyErr(m.Why, req.Android))
+			p.fail(busyErr(m.Why, req.Android, req.Fresh))
 		default:
 			cont := m.Continued != nil && *m.Continued
 			r, jerr := o.Link.join(req.Secret, "", o.allow)
@@ -472,13 +472,16 @@ func (o *Opened) relayGone() *AgentErr {
 	return agentErr("tab_waiting", "the relay stopped while it opened the tab: ask your user to start the relay again and to look at the new tab, then call open_phone again")
 }
 
-func busyErr(why, android string) *AgentErr {
+func busyErr(why, android string, fresh bool) *AgentErr {
 	switch why {
 	case "bad_target":
 		return agentErr("bad_target", "this browser's page does not serve Android %s: ask for a version it serves", android)
 	case "browser_full":
-		return agentErr("browser_full", "the person's browser has %d phones that agents opened already: close_phone one, or ask your user to close a tab", openPhonesMax)
+		return agentErr("browser_full", "the person's browser runs as many phones as it can (8 in all, or %d that agents opened): close_phone one of yours, or ask your user to close a tab", openPhonesMax)
 	case "name_taken":
+		if !fresh {
+			return agentErr("name_taken", "that name belongs to a phone of the person's, or to one this browser cannot continue: choose another name")
+		}
 		return agentErr("name_taken", "a phone of that name exists and you asked for a new one: use another name, or open_phone it without fresh to continue it")
 	}
 	return agentErr("phone_busy", "that phone is open in a tab already, with another agent or the person: use another name, or wait")

@@ -581,7 +581,8 @@
 				},
 				"state": {"type": "string", "enum": ["visible", "hidden", "enabled"], "description": "What to wait for; visible when left out."},
 				"idle": {"type": "boolean", "description": "Wait until the screen is still instead."},
-				"timeout_ms": {"type": "integer", "minimum": 0, "maximum": 50000, "default": 10000, "description": "How long to wait, in ms."}
+				"timeout_ms": {"type": "integer", "minimum": 0, "maximum": 50000, "default": 10000, "description": "How long to wait, in ms."},
+				"step": {"type": "string", "maxLength": 1000, "description": "A few words for the person on what you do now, shown on the phone (cut at 80 characters)."}
 			},
 			"required": ["phone"],
 			"additionalProperties": false
@@ -602,7 +603,8 @@
 			"type": "object",
 			"properties": {
 				"phone": {"type": "string", "maxLength": 60, "description": "The phone's handle from connect_phone, open_phone or list_phones, such as shopping@17."},
-				"path": {"type": "string", "maxLength": 4096, "description": "The package file's absolute path on this computer."}
+				"path": {"type": "string", "maxLength": 4096, "description": "The package file's absolute path on this computer."},
+				"step": {"type": "string", "maxLength": 1000, "description": "A few words for the person on what you do now, shown on the phone (cut at 80 characters)."}
 			},
 			"required": ["phone", "path"],
 			"additionalProperties": false
@@ -625,7 +627,8 @@
 			"properties": {
 				"phone": {"type": "string", "maxLength": 60, "description": "The phone's handle from connect_phone, open_phone or list_phones, such as shopping@17."},
 				"package": {"type": "string", "pattern": "^[A-Za-z]\\w*(\\.[A-Za-z]\\w*)+$", "maxLength": 255, "description": "The app's package name, such as org.mozilla.fennec_fdroid."},
-				"label": {"type": "string", "maxLength": 200, "description": "The app's label, as list_apps gives it."}
+				"label": {"type": "string", "maxLength": 200, "description": "The app's label, as list_apps gives it."},
+				"step": {"type": "string", "maxLength": 1000, "description": "A few words for the person on what you do now, shown on the phone (cut at 80 characters)."}
 			},
 			"required": ["phone"],
 			"additionalProperties": false
@@ -647,7 +650,8 @@
 			"type": "object",
 			"properties": {
 				"phone": {"type": "string", "maxLength": 60, "description": "The phone's handle from connect_phone, open_phone or list_phones, such as shopping@17."},
-				"package": {"type": "string", "pattern": "^[A-Za-z]\\w*(\\.[A-Za-z]\\w*)+$", "maxLength": 255, "description": "The app's package name."}
+				"package": {"type": "string", "pattern": "^[A-Za-z]\\w*(\\.[A-Za-z]\\w*)+$", "maxLength": 255, "description": "The app's package name."},
+				"step": {"type": "string", "maxLength": 1000, "description": "A few words for the person on what you do now, shown on the phone (cut at 80 characters)."}
 			},
 			"required": ["phone", "package"],
 			"additionalProperties": false
@@ -698,7 +702,8 @@
 			"type": "object",
 			"properties": {
 				"phone": {"type": "string", "maxLength": 60, "description": "The phone's handle from connect_phone, open_phone or list_phones, such as shopping@17."},
-				"url": {"type": "string", "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]+$", "maxLength": 2000, "description": "The link."}
+				"url": {"type": "string", "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]+$", "maxLength": 2000, "description": "The link."},
+				"step": {"type": "string", "maxLength": 1000, "description": "A few words for the person on what you do now, shown on the phone (cut at 80 characters)."}
 			},
 			"required": ["phone", "url"],
 			"additionalProperties": false

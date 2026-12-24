@@ -239,6 +239,27 @@ func TestOpenPhoneAtMostFour(t *testing.T) {
 	}
 }
 
+// A busy browser and a taken name tell the AI what the page meant, with and without fresh.
+func TestOpenPhoneRefusalTexts(t *testing.T) {
+	for _, c := range []struct {
+		why   string
+		fresh bool
+		text  string
+	}{
+		{"browser_full", false, "the person's browser runs as many phones as it can (8 in all, or 4 that agents opened): close_phone one of yours, or ask your user to close a tab"},
+		{"browser_full", true, "the person's browser runs as many phones as it can (8 in all, or 4 that agents opened): close_phone one of yours, or ask your user to close a tab"},
+		{"name_taken", false, "that name belongs to a phone of the person's, or to one this browser cannot continue: choose another name"},
+		{"name_taken", true, "a phone of that name exists and you asked for a new one: use another name, or open_phone it without fresh to continue it"},
+	} {
+		ch := newChain(t, true)
+		ch.set(func() { ch.refuse = c.why })
+		_, ph, err := ch.open(map[string]any{"name": "shopping", "fresh": c.fresh})
+		if ph != nil || code(err) != c.why || err.Text != c.text {
+			t.Errorf("%s fresh %v: %v %v", c.why, c.fresh, ph, err)
+		}
+	}
+}
+
 // The page's refusals pass through the relay as they are; a version the page does not serve is bad_target.
 func TestOpenPhoneRefusedByThePage(t *testing.T) {
 	for _, why := range []string{"name_taken", "browser_full", "phone_busy", "bad_target"} {

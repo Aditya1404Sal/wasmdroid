@@ -120,6 +120,11 @@ func TestSchemaChecks(t *testing.T) {
 		{"stop_app", `{"phone": "a@17", "package": "-n"}`, "package does not match"},
 		{"stop_app", `{"phone": "a@17", "package": "a.b\n"}`, "package does not match"},
 		{"launch_app", `{"phone": "a@17", "label": "Files"}`, ""},
+		{"launch_app", `{"phone": "a@17", "package": "org.mozilla.fennec_fdroid", "step": "Open the browser"}`, ""},
+		{"stop_app", `{"phone": "a@17", "package": "org.mozilla.fennec_fdroid", "step": "Close the browser"}`, ""},
+		{"open_url", `{"phone": "a@17", "url": "https://example.org/", "step": "Open the shop"}`, ""},
+		{"wait_for", `{"phone": "a@17", "idle": true, "step": "Wait for the page"}`, ""},
+		{"install_app", `{"phone": "a@17", "path": "/tmp/shop.apk", "step": "Install the shop app"}`, ""},
 		{"open_url", `{"phone": "a@17", "url": "https://example.com/?a=1&b='2'"}`, ""},
 		{"open_url", `{"phone": "a@17", "url": "https://example.com/\n"}`, "url does not match"},
 		{"open_url", `{"phone": "a@17", "url": "https://example.com/\u0085"}`, "url does not match"},
@@ -144,6 +149,19 @@ func TestSchemaChecks(t *testing.T) {
 			t.Errorf("%s %s: %v", c.tool, short, err)
 		case c.bad != "" && (err == nil || !strings.Contains(err.Error(), c.bad)):
 			t.Errorf("%s %s: %v, want %q", c.tool, short, err, c.bad)
+		}
+	}
+}
+
+// The page writes the agent's step for these eleven actions; each tool must take it.
+func TestSchemaStepOnEveryAction(t *testing.T) {
+	for _, name := range []string{"tap", "fill", "type", "press", "swipe", "scroll", "wait_for", "install_app", "launch_app", "stop_app", "open_url"} {
+		tl := tools.byName[name]
+		switch {
+		case tl == nil:
+			t.Errorf("no tool %s", name)
+		case tl.input.Properties["step"] == nil:
+			t.Errorf("%s has no step", name)
 		}
 	}
 }

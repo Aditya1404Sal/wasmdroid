@@ -1168,7 +1168,8 @@ func (p *linkedPhone) Call(ctx context.Context, tool string, args json.RawMessag
 	c := &linkCall{tool: tool, args: args, progress: progress, done: make(chan answer, 1)}
 	if tool == "install_app" {
 		var a struct {
-			Path string `json:"path"`
+			Path string  `json:"path"`
+			Step *string `json:"step"`
 		}
 		json.Unmarshal(args, &a)
 		pkg, err := openPackage(a.Path)
@@ -1176,7 +1177,11 @@ func (p *linkedPhone) Call(ctx context.Context, tool string, args json.RawMessag
 			return nil, nil, err
 		}
 		defer pkg.Close()
-		c.file, c.args = pkg, encodeWire(pkg.args())
+		wa := pkg.args()
+		if a.Step != nil {
+			wa["step"] = *a.Step
+		}
+		c.file, c.args = pkg, encodeWire(wa)
 	}
 	if !r.do(func() { r.startCall(c) }) {
 		return nil, nil, r.endErr()

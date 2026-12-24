@@ -100,7 +100,6 @@ func TestFileRefusals(t *testing.T) {
 		t.Fatalf("%s %+v", data, err)
 	}
 	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	if len(pg.calls) != 1 || pg.calls[0].Tool != "install_app" {
 		t.Fatalf("calls %+v", pg.calls)
 	}
@@ -111,6 +110,21 @@ func TestFileRefusals(t *testing.T) {
 	if !bytes.Equal(pg.fileBytes, good) {
 		t.Errorf("%d bytes arrived of %d", len(pg.fileBytes), len(good))
 	}
+	pg.fileBytes = nil
+	pg.mu.Unlock()
+
+	// The agent's step goes on the wire beside the file's name, size and hash.
+	args, _ = json.Marshal(map[string]string{"path": goodPath, "step": "Install the shop app"})
+	data, _, err = ph.Call(context.Background(), "install_app", args, nil)
+	if err != nil || string(data) != `{"installed":true}` {
+		t.Fatalf("with a step: %s %+v", data, err)
+	}
+	pg.mu.Lock()
+	defer pg.mu.Unlock()
+	if len(pg.calls) != 2 {
+		t.Fatalf("calls %+v", pg.calls)
+	}
+	jsonEqual(t, "the call's args with a step", pg.calls[1].Args, `{"name":"shop.apk","size":`+strconv.Itoa(len(good))+`,"sha256":"`+sha+`","step":"Install the shop app"}`)
 }
 
 // A file the link cannot send within the call: the call's answer says how much went and that the link is too slow,
