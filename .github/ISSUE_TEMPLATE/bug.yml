@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in wasmdroid does not work.
+labels: [bug]
+body:
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: The steps
+      description: What to press, in order, from opening wasmdroid.dev.
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and computer
+      description: For example, Chrome 140 on macOS 15, or Firefox on Windows 11.
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version and screen
+      description: For example, Android 17, 1080p, 4 CPUs, or Android 17 Lite.
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Download status file
+      description: |
+        In the page, press Download status and drag the text file here. It holds the phone's setup, your app's crashes and its recent log; the page adds no IDs, keys or internet addresses to it.
+    validations:
+      required: false

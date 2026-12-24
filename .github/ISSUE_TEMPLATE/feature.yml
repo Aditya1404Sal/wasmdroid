@@ -1,0 +1,18 @@
+name: Feature request
+description: Something wasmdroid should do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What you want to do
+      description: The thing you cannot do now, in a sentence or two.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What you are trying to get done, and what you do instead.
+    validations:
+      required: false

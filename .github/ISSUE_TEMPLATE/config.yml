@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a problem from the page
+    url: https://wasmdroid.dev
+    about: The page has a Report a problem link, for a problem you see while a phone runs.
+  - name: Report a security problem
+    url: https://github.com/Aditya1404Sal/wasmdroid/security/advisories/new
+    about: Report it privately, not as an issue.
