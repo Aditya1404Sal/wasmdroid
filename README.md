@@ -179,6 +179,14 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 
 <p align="center">
   <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ai-panel.png">
+    <img src="docs/screenshots/ai-panel-light.png" width="74%" alt="An AI agent uses the phone: Android's Settings on the stage, and the AI panel beside it with “My agent” uses this phone and the agent's steps">
+  </picture>
+</p>
+<p align="center"><sub>An AI agent uses the phone: the AI panel shows its name, each step, and how to take the phone back</sub></p>
+
+<p align="center">
+  <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/apps.png">
     <img src="docs/screenshots/apps-light.png" width="49%" alt="Android's app drawer in the phone: the apps that come with it">
   </picture>
