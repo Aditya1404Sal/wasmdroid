@@ -35,6 +35,12 @@
     </td>
     <td width="50%" valign="top">
       <b>Give your AI agent a phone.</b> It connects over MCP and uses the phone, while you watch.
+      <p align="center">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ai-panel.png">
+          <img src="docs/screenshots/ai-panel-light.png" alt="An AI agent uses the phone: Android's Settings on the stage, and the AI panel beside it with “My agent” uses this phone and the agent's steps">
+        </picture>
+      </p>
     </td>
   </tr>
 </table>
