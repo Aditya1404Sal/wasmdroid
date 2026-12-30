@@ -84,14 +84,19 @@ jobs:
           # The upstream archive is a root site; rewrite its root-relative asset URLs for a project page.
           export PAGES_PREFIX="$base"
           image_url='https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs'
-          while IFS= read -r -d '' f; do
-            F="$f" python3 -c 'from pathlib import Path; import os; p=Path(os.environ["F"]); b=os.environ["PAGES_PREFIX"].encode(); s=p.read_bytes(); p.write_bytes(s.replace(b"/assets/",b+b"/assets/").replace(b"/_android/",b+b"/_android/").replace(b"/lineage/",b+b"/lineage/").replace(b"/licenses.md",b+b"/licenses.md"))'
-            perl -0pi -e 's{/files/distros/android-25b3694716302df8\.erofs}{https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs}g' "$f"
-          done < <(find site/dist -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.json' \) -print0)
-          # Rewrite paths embedded inside quoted JavaScript template strings as well.
-          find site/dist -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.json' \) -print0 | while IFS= read -r -d '' f; do
-            F="$f" python3 -c 'from pathlib import Path; import os; p=Path(os.environ["F"]); b=os.environ["PAGES_PREFIX"].encode(); s=p.read_bytes(); p.write_bytes(s.replace(b"/assets/",b+b"/assets/").replace(b"/_android/",b+b"/_android/").replace(b"/lineage/",b+b"/lineage/").replace(b"/licenses.md",b+b"/licenses.md"))'
-          done
+          python3 - "$PAGES_PREFIX" <<'PY3'
+          from pathlib import Path
+          import sys
+          prefix=sys.argv[1].encode()
+          roots=[b'/assets/',b'/_android/',b'/lineage/',b'/licenses.md']
+          for p in Path('site/dist').rglob('*'):
+            if p.is_file() and p.suffix in {'.html','.js','.css','.json'}:
+              b=p.read_bytes()
+              for root in roots:
+                b=b.replace(root, prefix+root)
+              b=b.replace(b'/files/distros/android-25b3694716302df8.erofs', b'https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs')
+              p.write_bytes(b)
+          PY3
           # GitHub Pages cannot honor _headers. Install a same-origin service worker that adds the
           # cross-origin-isolation headers, then reload once after registration.
           cat > site/dist/coi-serviceworker.js <<'EOF'
