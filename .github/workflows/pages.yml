@@ -94,6 +94,8 @@ jobs:
               b=p.read_bytes()
               for root in roots:
                 b=b.replace(root, prefix+root)
+              for root in (b'/session', b'/releases.json', b'/files/'):
+                b=b.replace(root, prefix+root)
               b=b.replace(b'/files/distros/android-25b3694716302df8.erofs', b'https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs')
               p.write_bytes(b)
           PY3
