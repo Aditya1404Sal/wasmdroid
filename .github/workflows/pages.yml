@@ -1,0 +1,184 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Aditya Salunkhe
+#
+# GitHub Pages: builds the wasmdroid site exactly as the Cloudflare deploy does (site/build-site.sh: the page from the
+# unkernel submodule and the release's kernel, then site/dist by assemble-site.mjs) and publishes site/dist as the
+# repository's Pages site at https://<owner>.github.io/<repo>/ (PAGES_BASE=/<repo>/: the pages' URLs are written under
+# it; site/github-pages.mjs checks the result).
+#
+# The site needs the release's build inputs, which are not in this repository and are too big for it: the Android kernel
+# (WASMDROID_ANDROID_KERNEL), the image folder (WASMDROID_IMAGE_DIR: android.erofs + android.id, ~900 MB), the default
+# kernel (KW_KERNEL), the distros and GL build folders (KW_DISTROS, KW_GL) and the local relay programs (RELAY_BIN_DIR:
+# relay/build.sh OUT). Put them on a release of this repository (tag pages-inputs, the defaults below) or name their URLs
+# (Settings > Secrets and variables > Actions > Variables); every input is checked against its SHA-256 before the build.
+# The relay programs are built in the run with the pinned Go (relay/build.sh is reproducible; the scripts pin SHA256SUMS).
+#
+# Settings > Pages > Build and deployment > Source: GitHub Actions. The site then updates on every push to main, and
+# from the Actions tab (Run workflow). The Worker is the site's Worker side (share, the AI link, the image's bucket):
+# a Pages site has no Worker, so the page's Worker routes do not answer there. Without DISTRO_URL the page names its
+# image by image id, which only the Worker's /files/ answers; set DISTRO_URL to where Pages serves the image.
+#
+# Variables (optional unless noted):
+#   KERNEL_URL, KERNEL_SHA256            the Android kernel bundle (default: release asset pages-inputs/android-wasmdroid.wasm;
+#                                        SHA-256 default: site/android-kernel.sha256)
+#   KW_KERNEL_URL, KW_KERNEL_SHA256      the default kernel bundle (default: release asset pages-inputs/default.wasm; SHA-256 required)
+#   KW_DISTROS_URL, KW_DISTROS_SHA256    the distros folder as a tar.gz (one top folder or its files at the root)
+#   KW_GL_URL, KW_GL_SHA256              the GL build folder as a tar.gz
+#   WASMDROID_IMAGE_BASE                 URL of the folder holding android.erofs and android.id, its path with %-encoded
+#                                        characters (a folder name with spaces: image%20v12, as the API returns it) — required
+#   WASMDROID_IMAGE_SHA256               android.erofs's SHA-256 (required); WASMDROID_IMAGE_ID: android.id's content
+#   DISTRO_URL                           where the site serves the image (default: the Worker's /files/distros/android.erofs)
+# A release asset URL is https://github.com/<owner>/<repo>/releases/download/<tag>/<file>.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # The Go the relay programs are built with: another Go makes other bytes, and the scripts pin SHA256SUMS.
+      GOTOOLCHAIN: go1.26.4
+      INPUT_TAG: pages-inputs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: unkernel/package.json
+
+      - name: Inputs (kernel, relay programs)
+        env:
+          KERNEL_URL: ${{ vars.KERNEL_URL }}
+          KERNEL_SHA256: ${{ vars.KERNEL_SHA256 }}
+          KW_KERNEL_URL: ${{ vars.KW_KERNEL_URL }}
+          KW_KERNEL_SHA256: ${{ vars.KW_KERNEL_SHA256 }}
+          WASMDROID_IMAGE_BASE: ${{ vars.WASMDROID_IMAGE_BASE }}
+          WASMDROID_IMAGE_SHA256: ${{ vars.WASMDROID_IMAGE_SHA256 }}
+          WASMDROID_IMAGE_ID: ${{ vars.WASMDROID_IMAGE_ID }}
+        run: |
+          set -euo pipefail
+          asset() { echo "https://github.com/$GITHUB_REPOSITORY/releases/download/$INPUT_TAG/$1"; }
+          in="$RUNNER_TEMP/in"; mkdir -p "$in" "$RUNNER_TEMP/img"
+          # The release download %-decodes the path once: %2520 becomes a space, %252F a slash (so a folder name with
+          # spaces or a slash, such as "image v12", is written image%20v12 and image%2520v12 for the download). The API
+          # returns %2520, which release-assets.githubusercontent.com answers as written (no second decode).
+          asset_url() { URL="$1" node -e 'const u=new URL(process.env.URL);u.pathname=u.pathname.replace(/%2520/gi,"%20").replace(/%252F/gi,"%2F");process.stdout.write(u.href)'; }
+          if [ -n "${WASMDROID_IMAGE_BASE:-}" ]; then echo "WASMDROID_IMAGE_BASE=$(asset_url "$WASMDROID_IMAGE_BASE")" >> "$GITHUB_ENV"; fi
+          kernel=${KERNEL_URL:-$(asset android-wasmdroid.wasm)}
+          curl -fsSL --retry 3 -o "$in/android-wasmdroid.wasm" "$kernel"
+          echo "${KERNEL_SHA256:-$(tr -d '[:space:]' <site/android-kernel.sha256)}  $in/android-wasmdroid.wasm" | sha256sum -c -
+          if [ -n "${KW_KERNEL_URL:-}" ]; then
+            [ -n "${KW_KERNEL_SHA256:-}" ] || { echo "KW_KERNEL_SHA256 is required with KW_KERNEL_URL"; exit 1; }
+            curl -fsSL --retry 3 -o "$in/default.wasm" "$KW_KERNEL_URL"
+            echo "$KW_KERNEL_SHA256  $in/default.wasm" | sha256sum -c -
+          else
+            curl -fsSL --retry 3 -o "$in/default.wasm" "$(asset default.wasm)"
+          fi
+          bash relay/build.sh "$in/relay" >/dev/null
+          {
+            echo "WASMDROID_ANDROID_KERNEL=$in/android-wasmdroid.wasm"
+            echo "RELAY_BIN_DIR=$in/relay"
+            echo "KW_KERNEL=$in/default.wasm"
+          } >> "$GITHUB_ENV"
+
+      - name: Inputs (distros, GL build)
+        env:
+          KW_DISTROS_URL: ${{ vars.KW_DISTROS_URL }}
+          KW_DISTROS_SHA256: ${{ vars.KW_DISTROS_SHA256 }}
+          KW_GL_URL: ${{ vars.KW_GL_URL }}
+          KW_GL_SHA256: ${{ vars.KW_GL_SHA256 }}
+        run: |
+          set -euo pipefail
+          asset() { echo "https://github.com/$GITHUB_REPOSITORY/releases/download/$INPUT_TAG/$1"; }
+          in="$RUNNER_TEMP/in"
+          # fetch_dir NAME URL SHA -> $in/NAME (the archive's files, or its one top folder's files)
+          fetch_dir() {
+            local d="$in/$1"
+            mkdir -p "$d"
+            [ -n "$2" ] || { echo "$1: no URL (KW_$1_URL)"; exit 1; }
+            [ -n "$3" ] || { echo "$1: no SHA-256 (KW_$1_SHA256)"; exit 1; }
+            curl -fsSL --retry 3 -o "$in/$1.tgz" "$2"
+            echo "$3  $in/$1.tgz" | sha256sum -c -
+            tar xzf "$in/$1.tgz" -C "$d"
+            local top; top=$(ls -A "$d")
+            if [ "$(printf '%s\n' "$top" | wc -l)" = 1 ] && [ -d "$d/$top" ]; then mv "$d/$top" "$in/$1.tmp"; rm -rf "$d"; mv "$in/$1.tmp" "$d"; fi
+          }
+          fetch_dir distros "${KW_DISTROS_URL:-$(asset distros.tar.gz)}" "${KW_DISTROS_SHA256:-}"
+          fetch_dir gl "${KW_GL_URL:-$(asset gl.tar.gz)}" "${KW_GL_SHA256:-}"
+          {
+            echo "KW_DISTROS=$in/distros"
+            echo "KW_GL=$in/gl"
+          } >> "$GITHUB_ENV"
+
+      - name: Input (image)
+        env:
+          WASMDROID_IMAGE_BASE: ${{ vars.WASMDROID_IMAGE_BASE }}
+          WASMDROID_IMAGE_SHA256: ${{ vars.WASMDROID_IMAGE_SHA256 }}
+          WASMDROID_IMAGE_ID: ${{ vars.WASMDROID_IMAGE_ID }}
+        run: |
+          set -euo pipefail
+          [ -n "${WASMDROID_IMAGE_BASE:-}" ] || { echo "WASMDROID_IMAGE_BASE (the folder of android.erofs and android.id) is required: set it to its release asset URL"; exit 1; }
+          [ -n "${WASMDROID_IMAGE_SHA256:-}" ] || { echo "WASMDROID_IMAGE_SHA256 (android.erofs's SHA-256) is required"; exit 1; }
+          # The release download decodes the path: the variables carry the encoded form, so the folder is %2F there.
+          base=$(WASMDROID_IMAGE_BASE="$WASMDROID_IMAGE_BASE" node -e 'const u=new URL(process.env.WASMDROID_IMAGE_BASE);u.pathname=u.pathname.replace(/%20/gi,"%2520").replace(/%2F/gi,"%252F");process.stdout.write(u.href)')
+          img=$RUNNER_TEMP/img
+          curl -fsSL --retry 5 -C - -o "$img/android.erofs" "$base/android.erofs"
+          echo "$WASMDROID_IMAGE_SHA256  $img/android.erofs" | sha256sum -c -
+          curl -fsSL --retry 3 -o "$img/android.id" "$base/android.id"
+          [ -z "${WASMDROID_IMAGE_ID:-}" ] || printf '%s\n' "$WASMDROID_IMAGE_ID" > "$img/android.id"
+          echo "WASMDROID_IMAGE_DIR=$img" >> "$GITHUB_ENV"
+
+      - name: Install the page's dependencies
+        run: |
+          set -euo pipefail
+          pnpm --dir unkernel install --frozen-lockfile --ignore-scripts
+          pnpm --dir unkernel/web install --frozen-lockfile --ignore-scripts
+
+      - name: Build the site
+        env:
+          DISTRO_URL: ${{ vars.DISTRO_URL }}
+        run: |
+          set -euo pipefail
+          # A project page is served under /<repo>/; PAGES_BASE is that path (the pages' URLs are written under it).
+          echo "PAGES_BASE=/${GITHUB_REPOSITORY#*/}/" >> "$GITHUB_ENV"
+          [ -z "${DISTRO_URL:-}" ] || echo "DISTRO_URL=$DISTRO_URL" >> "$GITHUB_ENV"
+          bash site/build-site.sh
+          node site/github-pages.mjs site/dist
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

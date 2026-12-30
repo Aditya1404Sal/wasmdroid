@@ -8,6 +8,8 @@
 # REMAP_JSON: the served image's chunk map (default: android.erofs.remap.json in WASMDROID_IMAGE_DIR, when it is there);
 # the site must carry it (check-remap.mjs), else the build fails.
 # The local relay: relay/relay.sh and relay/relay.ps1 at the site's root, the programs of RELAY_BIN_DIR under /relay/.
+# GitHub Pages (a project site is under /<repo>/): set PAGES_BASE=/<repo>/ (e.g. /wasmdroid/); the pages' URLs are written
+# under that path and the site gets a .nojekyll (assemble-site.mjs).
 # After the assembly: releases.json's entry of this release must name the build the page was built from, and / must
 # load the latest release's files.
 # Inputs (env): WASMDROID_ANDROID_KERNEL, WASMDROID_IMAGE_DIR, KW_KERNEL, KW_DISTROS, KW_GL, RELAY_BIN_DIR, PREV_SITE,
@@ -48,7 +50,7 @@ log=${BUILD_LOG:-$R/logs/build-site.log}
 } >"$log" 2>&1
 echo "built; log $log"
 PREV_SITE=$PREV_SITE RELEASE_DATE=${RELEASE_DATE:-} RELAY_DIR=$R/relay RELAY_BIN_DIR=$RELAY_BIN_DIR \
-	node "$R/site/assemble-site.mjs" "$T/web/.output/public" "$SITE" "$KERNEL"
+	PAGES_BASE=${PAGES_BASE:-} node "$R/site/assemble-site.mjs" "$T/web/.output/public" "$SITE" "$KERNEL"
 [ "$(shasum -a 256 "$SITE/$RELEASE/_android/unkernel.wasm" | cut -d' ' -f1)" = "$KERNEL_SHA" ] || { echo "build-site.sh: the site's kernel differs" >&2; exit 1; }
 [ -z "$(find "$SITE" -size +25M)" ] || { echo "build-site.sh: a file over 25 MiB in the site" >&2; exit 1; }
 # The kernels (binary) hold the string "mirror.unkernel.dev" as compiled-in data; the page text must not name them.
@@ -81,7 +83,15 @@ const built = JSON.parse(readFileSync(builtRelease, "utf8")), mib = (n) => (n ==
 check(`${id}'s memory as built (${mib(built.memoryMiB)})`, r?.memoryMiB === built.memoryMiB, mib(r?.memoryMiB));
 check(`/ is the latest's page (${latest.id})`, readFileSync(path.join(site, "index.html")).equals(readFileSync(path.join(site, latest.id, "index.html"))), "differs");
 const urls = [...readFileSync(path.join(site, "index.html"), "utf8").matchAll(/\b(?:src|href)="(\/[^"]*)"/g)].map((m) => m[1]);
-check(`/ loads ${urls.length} files, all under ${latest.path} and in the site`, urls.length > 0 && urls.every((u) => u.startsWith(latest.path) && existsSync(path.join(site, u))), urls.join(" "));
+const pages = process.env.PAGES_BASE || "";
+const local = (u) => (pages && u.startsWith(pages) ? u.slice(pages.length - 1) : u); // the site's own path of a URL under PAGES_BASE
+check(`/ loads ${urls.length} files, all under ${latest.path} and in the site`, urls.length > 0 && urls.every((u) => local(u).startsWith(latest.path) && existsSync(path.join(site, local(u)))), urls.join(" "));
+for (const r of list) {
+	const h = readFileSync(path.join(site, r.id, "index.html"), "utf8");
+	const all = [...h.matchAll(/\b(?:src|href)="(\/[^"]*)"/g)].map((m) => m[1]);
+	if (pages) check(`${r.id}'s page loads its files under ${pages}`, all.length > 0 && all.every((u) => u.startsWith(`${pages}${r.id}/`)), all.join(" "));
+}
+if (pages) check("the site has a .nojekyll (GitHub Pages)", existsSync(path.join(site, ".nojekyll")), "missing");
 const headers = readFileSync(path.join(site, "_headers"), "utf8");
 for (const p of ["/", "/index.html", "/releases.json", ...list.flatMap((x) => [x.path, `${x.path}index.html`])]) check(`_headers: ${p} no-cache`, headers.includes(`\n${p}\n  Cache-Control: no-cache\n`), "missing");
 check("_headers: /* cross-origin isolated", headers.startsWith("/*\n  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Embedder-Policy: require-corp\n"), "missing");

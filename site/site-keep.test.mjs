@@ -140,3 +140,46 @@ test("check-remap reads the asset the page loads", () => {
 	assert.equal(none.status, 2);
 	assert.match(none.stderr, /index\.html loads no android asset/);
 });
+
+test("PAGES_BASE writes the pages' absolute URLs under the prefix and adds .nojekyll", () => {
+	const root = fixture("v9");
+	for (const [r] of [["v9"], ["v7"]]) {
+		put(root, `prev/${r}/index.html`, `<script src="/${r}/assets/android-OLD.js"></script><a href="https://x.dev/">x</a><a href="#top">t</a>`);
+	}
+	const page = '<script src="/v9/assets/android-NEW.js"></script><link href="/v9/assets/android-NEW.css"><a href="https://x.dev/">x</a><a href="#top">t</a>';
+	put(root, "pub/android.html", page);
+	const r = spawnSync(process.execPath, [path.join(here, "assemble-site.mjs"), path.join(root, "pub"), path.join(root, "site"), path.join(root, "kernel.wasm")], {
+		encoding: "utf8",
+		env: { ...process.env, PAGES_BASE: "/wasmdroid/", PREV_SITE: path.join(root, "prev"), RELAY_DIR: path.join(root, "relay"), RELAY_BIN_DIR: path.join(root, "bin") },
+	});
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /pages under \/wasmdroid\//);
+	const under = '<script src="/wasmdroid/v9/assets/android-NEW.js"></script><link href="/wasmdroid/v9/assets/android-NEW.css"><a href="https://x.dev/">x</a><a href="#top">t</a>';
+	assert.equal(read(root, "site/v9/index.html"), under);
+	assert.equal(read(root, "site/index.html"), under);
+	assert.equal(read(root, "site/v7/index.html"), '<script src="/wasmdroid/v7/assets/android-OLD.js"></script><a href="https://x.dev/">x</a><a href="#top">t</a>');
+	assert.equal(read(root, "site/v9/legal.html"), "new legal");
+	assert.ok(existsSync(path.join(root, "site/.nojekyll")));
+	assert.equal(JSON.parse(read(root, "site/releases.json")).find((e) => e.id === "v9").path, "/v9/");
+	assert.equal(read(root, "site/v9/assets/android-NEW.js"), "new js");
+});
+
+test("PAGES_BASE with a bad path stops before the site folder is cleared; a page's URLs under the prefix are left as they are", () => {
+	const root = fixture("v9");
+	const runPages = (base) => spawnSync(process.execPath, [path.join(here, "assemble-site.mjs"), path.join(root, "pub"), path.join(root, "site"), path.join(root, "kernel.wasm")], {
+		encoding: "utf8",
+		env: { ...process.env, PAGES_BASE: base, PREV_SITE: path.join(root, "prev"), RELAY_DIR: path.join(root, "relay"), RELAY_BIN_DIR: path.join(root, "bin") },
+	});
+	const bad = runPages("wasmdroid/");
+	assert.equal(bad.status, 1);
+	assert.match(bad.stderr, /PAGES_BASE=wasmdroid\//);
+	assert.ok(!existsSync(path.join(root, "site")));
+	// The page is built with KW_BASE=/v9/ (its URLs must be under /v9/), so a URL under the prefix gets the prefix once.
+	put(root, "pub/android.html", '<script src="/v9/wasmdroid-v9/assets/android-NEW.js"></script>');
+	assert.equal(runPages("/wasmdroid/").status, 0);
+	assert.equal(read(root, "site/v9/index.html"), '<script src="/wasmdroid/v9/wasmdroid-v9/assets/android-NEW.js"></script>');
+	put(root, "pub/android.html", '<script src="/wasmdroid/v9/assets/android-NEW.js"></script>');
+	assert.equal(runPages("/wasmdroid/").status, 1);
+	assert.match(runPages("/wasmdroid/").stderr, /outside \/v9\//);
+	assert.equal(read(root, "site/v9/index.html"), '<script src="/wasmdroid/v9/wasmdroid-v9/assets/android-NEW.js"></script>');
+});

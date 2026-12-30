@@ -21,8 +21,12 @@
 //   SITE/relay.sh, SITE/relay.ps1 (RELAY_DIR, default the repo's relay/) and SITE/relay/<program> (RELAY_BIN_DIR:
 //     relay/build.sh's folder); each program must have its SHA256SUMS line and both scripts must pin that SHA256SUMS;
 //   SITE/_headers: cross-origin isolation everywhere; no-cache for /, /index.html, /releases.json, /legal, /legal.html and each release's page;
-//     the relay's scripts as text/plain and its programs as application/octet-stream, none cached.
-//   node site/assemble-site.mjs BUILD_PUBLIC_DIR SITE_DIR KERNEL      env: PREV_SITE, RELEASE_DATE, RELAY_DIR, RELAY_BIN_DIR
+//     the relay's scripts as text/plain and its programs as application/octet-stream, none cached (GitHub Pages' build ignores it).
+//   GitHub Pages (env: PAGES_BASE=/<repo>/, e.g. /wasmdroid/): GitHub serves a project page under the site's BASE_PATH; index.html
+//     at the root and in every kept release's folder is written for that path (the page's asset URLs under the path), so the
+//     site folder can be published as-is by actions/upload-pages-artifact (no Jekyll: .nojekyll). / is a copy of the rewritten
+//     latest page; the paths in releases.json, the set manifests and the URLs inside the assets stay as built.
+//   node site/assemble-site.mjs BUILD_PUBLIC_DIR SITE_DIR KERNEL      env: PREV_SITE, RELEASE_DATE, RELAY_DIR, RELAY_BIN_DIR, PAGES_BASE
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -31,6 +35,16 @@ import { fileURLToPath } from "node:url";
 const [pub, site, kernel] = process.argv.slice(2).map((p) => path.resolve(p));
 const fail = (why) => { console.error(`assemble-site: ${why}`); process.exit(1); };
 if (!pub || !site || !kernel) fail("usage: node assemble-site.mjs BUILD_PUBLIC_DIR SITE_DIR KERNEL");
+
+// GitHub Pages serves a project site under /<repo>/ (BASE_PATH), not under /: PAGES_BASE is that prefix ("/" root or pages). The
+// site's pages load every file by an absolute path, so each page's URLs (src=, href=) are written under the prefix.
+const pagesBase = process.env.PAGES_BASE ?? "";
+if (pagesBase && !/^\/(?:[\w.-]+\/)+$/.test(pagesBase)) fail(`PAGES_BASE=${pagesBase}: give a path that starts and ends with "/", such as /wasmdroid/ (or none)`);
+/** `html` with its src= and href= URLs (not //host, not #, not already under the prefix) written under `base`. */
+const under = (html, base) =>
+	base === "/" || base === ""
+		? html
+		: html.replace(/\b(src|href)="(\/[^"]*)"/g, (m, name, url) => (url.startsWith(base) ? m : `${name}="${base.slice(0, -1)}${url}"`));
 
 // The local relay: each program against SHA256SUMS, and both scripts' pins against SHA256SUMS (else a script refuses
 // its program), before the site folder is cleared.
@@ -183,6 +197,16 @@ cpSync(path.join(site, latest.id, "index.html"), path.join(site, "index.html"));
 if (existsSync(path.join(site, latest.id, "licenses.md"))) cpSync(path.join(site, latest.id, "licenses.md"), path.join(site, "licenses.md"));
 cpSync(path.join(site, latest.id, "legal.html"), path.join(site, "legal.html"));
 writeFileSync(path.join(site, "releases.json"), `${JSON.stringify(kept, null, "\t")}\n`);
+// GitHub Pages: its pages are under PAGES_BASE; rewrite the pages' asset URLs so the site folder publishes as-is.
+if (pagesBase) {
+	for (const r of kept) {
+		const page = path.join(site, r.id, "index.html");
+		writeFileSync(page, under(readFileSync(page, "utf8"), pagesBase));
+	}
+	writeFileSync(path.join(site, "index.html"), under(readFileSync(path.join(site, "index.html"), "utf8"), pagesBase));
+	// No Jekyll: a file whose name starts with _ (such as rel/pages/…/_headers) is still served, not dropped or transformed.
+	writeFileSync(path.join(site, ".nojekyll"), "");
+}
 for (const f of Object.keys(relayPins)) cpSync(path.join(relayDir, f), path.join(site, f));
 mkdirSync(path.join(site, "relay"), { recursive: true });
 for (const [, , name] of programs) cpSync(path.join(relayBin, name), path.join(site, "relay", name));
@@ -195,5 +219,5 @@ writeFileSync(path.join(site, "_headers"),
 	"/relay/*\n  Content-Type: application/octet-stream\n  Cache-Control: no-cache\n");
 console.log(`site: release ${rel.id} (${inRelease} files from the build + kernel) at ${rel.path}, ${keep.size - inRelease} set files at /lineage/, ` +
 	`${kept.length - 1} kept release${kept.length === 2 ? "" : "s"} and ${carried} root file${carried === 1 ? "" : "s"} from ${prev || "no previous site"}; / is ${latest.id}; ` +
-	`relay.sh, relay.ps1 and ${programs.length} relay programs; releases.json, _headers` +
+	`relay.sh, relay.ps1 and ${programs.length} relay programs; releases.json, _headers` + (pagesBase ? `, pages under ${pagesBase}` : "") +
 	(at >= 0 ? `; kept ${oldKept} file${oldKept === 1 ? "" : "s"} of ${rel.id}'s previous build` : ""));

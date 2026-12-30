@@ -90,6 +90,7 @@ from environment variables:
 | `BUILD_LOG` | the build log | `logs/build-site.log` |
 | `PREV_SITE` | the previous deploy folder, whose kept releases stay in the site (see Releases below) | none: only this release |
 | `RELEASE_DATE` | the release's day in `releases.json` (`YYYY-MM-DD`) | today (UTC); a rebuild of a kept release keeps its day |
+| `PAGES_BASE` | GitHub Pages: the path a project page is served under (`/wasmdroid/`), written in front of the pages' asset URLs; the site gets a `.nojekyll` | none: the site is built for the root (Workers) |
 | `REMAP_JSON` | the served image's chunk map, which the built page must carry | `$WASMDROID_IMAGE_DIR/android.erofs.remap.json` when it exists |
 | `SET_DIR` | the snapshot sets: `<resolution>/<look>/home.kwsnap.gz` and `data.kwsparse.gz` | `./set` |
 | `SET_PREFIX` | the sets' path in the bucket and on the site (`upload.sh`, `smoke.sh`); the page reads its sets under `lineage/v6`, so set `SET_PREFIX=lineage/v6` | `lineage/v5` |
@@ -107,6 +108,17 @@ from environment variables:
 5. `deploy/secrets.sh worker/wrangler.jsonc` sets the Worker's secrets (`WISP_KEY` too when `WISP_KEY_FILE` names
    the Wisp server's key file), then `deploy/wr.sh deploy`.
 6. `deploy/smoke.sh <base URL> <image path>` checks the deployed site from outside.
+
+GitHub Pages: `.github/workflows/pages.yml` builds the same site (`site/build-site.sh`) and publishes `site/dist` at
+`https://<owner>.github.io/<repo>/`; set Settings > Pages > Build and deployment > Source to GitHub Actions. The build
+inputs are not in the repository (the Android kernel, the image folder, the default kernel, the distros and GL build
+folders): put them on a release of the repository (tag `pages-inputs`: `android-wasmdroid.wasm`, `default.wasm`,
+`distros.tar.gz`, `gl.tar.gz`, an image folder's `android.erofs` and `android.id`) or name their URLs in the
+repository's Actions variables (`KERNEL_URL`, `KW_KERNEL_URL`, `KW_DISTROS_URL`, `KW_GL_URL`, `WASMDROID_IMAGE_BASE`,
+`DISTRO_URL`), with the SHA-256s (`*_SHA256`, `WASMDROID_IMAGE_SHA256`); the workflow's header lists them. The workflow builds
+the relay programs itself. Locally: `PAGES_BASE=/wasmdroid/ site/build-site.sh`, then `PAGES_BASE=/wasmdroid/ node
+site/github-pages.mjs site/dist` checks the pages load their files under the path. A Pages site has no Worker: Share, the
+AI link and the image by `/files/` are the Worker's.
 
 Releases: each release of the page is a folder of the site. Its id is `RELEASE` in `unkernel/web/src/releases.ts`;
 `site/build-site.sh` builds the page for `/<id>/` and puts it, what it loads and the kernel in `site/dist/<id>/`. `/` is
