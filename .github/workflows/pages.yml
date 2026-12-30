@@ -130,6 +130,8 @@ jobs:
           const PREFIX = new URL(self.registration.scope).pathname.replace(/\/$/, '');
           async function respond(request, response) {
             const headers = new Headers(response.headers);
+            headers.delete('content-encoding');
+            headers.delete('content-length');
             headers.set('Cross-Origin-Opener-Policy', 'same-origin');
             headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
             headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
