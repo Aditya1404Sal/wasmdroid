@@ -96,7 +96,7 @@ jobs:
                 b=b.replace(root, prefix+root)
               for root in (b'/session', b'/releases.json', b'/files/'):
                 b=b.replace(root, prefix+root)
-              b=b.replace(b'https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs', prefix+b'/files/distros/android-25b3694716302df8.erofs')
+              b=b.replace(prefix+b'/files/distros/android-25b3694716302df8.erofs', prefix+b'/files/distros/android-25b3694716302df8.erofs')
               p.write_bytes(b)
           PY3
           # The page's snapshot loader and the WebAssembly distro fetcher expect same-origin JSON
@@ -110,6 +110,18 @@ jobs:
             m['data']['file']='data.kwsparse.gz'
             p.write_text(json.dumps(m, indent=2)+'\n')
           PY4
+          # The page resolves the distro and manifest assets against its own URL. Make those
+          # references absolute under the Pages base so `new URL(...)` cannot turn them into
+          # `/wasmdroidhttps://...` when a release URL is used.
+          python3 - "$PAGES_PREFIX" <<'PY5'
+          from pathlib import Path
+          import sys
+          prefix=sys.argv[1]
+          for p in Path('site/dist/assets').glob('android-*.js'):
+            s=p.read_text()
+            s=s.replace('new URL(`/wasmdroid/_android/unkernel.wasm`', f'new URL(`{prefix}/_android/unkernel.wasm`')
+            p.write_text(s)
+          PY5
           # GitHub Pages cannot honor _headers. Install a same-origin service worker that adds the
           # cross-origin-isolation headers, then reload once after registration.
           cat > site/dist/coi-serviceworker.js <<'EOF'
