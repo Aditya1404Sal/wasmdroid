@@ -99,6 +99,17 @@ jobs:
               b=b.replace(b'/files/distros/android-25b3694716302df8.erofs', b'https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs')
               p.write_bytes(b)
           PY3
+          python3 - <<'PY4'
+          from pathlib import Path
+          import json
+          for p in Path('site/dist/lineage').rglob('manifest.json'):
+            m=json.loads(p.read_text())
+            base='https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/set-'
+            res=p.parts[-3]; cpus='8' if 'light-8' in p.parts else '4'
+            m['snapshot']['file']=base+res+'-'+cpus+'cpus-home.kwsnap.gz'
+            m['data']['file']=base+res+'-'+cpus+'cpus-data.kwsparse.gz'
+            p.write_text(json.dumps(m, indent=2)+'\n')
+          PY4
           # GitHub Pages cannot honor _headers. Install a same-origin service worker that adds the
           # cross-origin-isolation headers, then reload once after registration.
           cat > site/dist/coi-serviceworker.js <<'EOF'
