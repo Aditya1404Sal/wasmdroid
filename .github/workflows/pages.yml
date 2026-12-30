@@ -142,12 +142,12 @@ jobs:
             const path = url.pathname.slice(PREFIX.length);
             let proxy = null;
             if (path === '/files/distros/android-25b3694716302df8.erofs')
-              proxy = 'https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs';
+              proxy = 'https://gh-proxy.com/https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs';
             let snapshot = /^\/lineage\/v6\/(1080|1440)\/(light|light-8)\/(home\.kwsnap\.gz|data\.kwsparse\.gz)$/.exec(path);
             if (snapshot) {
               const cpus = snapshot[2] === 'light-8' ? '8' : '4';
               const kind = snapshot[3] === 'home.kwsnap.gz' ? 'home.kwsnap.gz' : 'data.kwsparse.gz';
-              proxy = `https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/set-${snapshot[1]}-${cpus}cpus-${kind}`;
+              proxy = `https://gh-proxy.com/https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/set-${snapshot[1]}-${cpus}cpus-${kind}`;
             }
             if (proxy) {
               event.respondWith(respond(request, fetch(proxy, {headers: request.headers, method: request.method})));
