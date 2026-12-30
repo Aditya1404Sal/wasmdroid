@@ -86,6 +86,31 @@ jobs:
           while IFS= read -r -d '' f; do
             perl -0pi -e 's{(["'"'"'(=])/(assets|_android|lineage|licenses\.md)}{$1$ENV{PAGES_PREFIX}/$2}g' "$f"
           done < <(find site/dist -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.json' \) -print0)
+          # GitHub Pages cannot honor _headers. Install a same-origin service worker that adds the
+          # cross-origin-isolation headers, then reload once after registration.
+          cat > site/dist/coi-serviceworker.js <<'EOF'
+          self.addEventListener('install', () => self.skipWaiting());
+          self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+          self.addEventListener('fetch', (event) => {
+            event.respondWith((async () => {
+              const response = await fetch(event.request);
+              const headers = new Headers(response.headers);
+              headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+              headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+              headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
+              return new Response(response.body, {status: response.status, statusText: response.statusText, headers});
+            })());
+          });
+          EOF
+          python3 - "$base" <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path('site/dist/index.html')
+          s=p.read_text()
+          prefix=sys.argv[1]
+          tag=f'<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("{prefix}/coi-serviceworker.js").then(() => {{ if (!crossOriginIsolated) location.reload(); }});</script>'
+          p.write_text(s.replace('</head>', tag+'</head>', 1))
+          PY
           touch site/dist/.nojekyll
 
       - name: Inputs (kernel, relay programs)
