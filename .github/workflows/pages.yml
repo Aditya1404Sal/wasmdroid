@@ -152,7 +152,10 @@ jobs:
               proxy = `https://gh-proxy.com/https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/set-${snapshot[1]}-${cpus}cpus-${kind}`;
             }
             if (proxy) {
-              event.respondWith(respond(request, fetch(proxy, {headers: request.headers, method: request.method}).then(r => r)));
+              event.respondWith((async () => {
+                const r = await fetch(proxy, {headers: request.headers, method: request.method});
+                return respond(request, r);
+              })());
               return;
             }
             if (url.pathname === PREFIX + '/session' && request.method === 'POST') {
