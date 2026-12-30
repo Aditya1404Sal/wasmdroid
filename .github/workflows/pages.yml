@@ -96,18 +96,18 @@ jobs:
                 b=b.replace(root, prefix+root)
               for root in (b'/session', b'/releases.json', b'/files/'):
                 b=b.replace(root, prefix+root)
-              b=b.replace(b'/files/distros/android-25b3694716302df8.erofs', b'https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs')
+              b=b.replace(b'https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs', prefix+b'/files/distros/android-25b3694716302df8.erofs')
               p.write_bytes(b)
           PY3
+          # The page's snapshot loader and the WebAssembly distro fetcher expect same-origin JSON
+          # and image URLs. Let the service worker transparently proxy the release assets.
           python3 - <<'PY4'
           from pathlib import Path
           import json
           for p in Path('site/dist/lineage').rglob('manifest.json'):
             m=json.loads(p.read_text())
-            base='https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/set-'
-            res=p.parts[-3]; cpus='8' if 'light-8' in p.parts else '4'
-            m['snapshot']['file']=base+res+'-'+cpus+'cpus-home.kwsnap.gz'
-            m['data']['file']=base+res+'-'+cpus+'cpus-data.kwsparse.gz'
+            m['snapshot']['file']='home.kwsnap.gz'
+            m['data']['file']='data.kwsparse.gz'
             p.write_text(json.dumps(m, indent=2)+'\n')
           PY4
           # GitHub Pages cannot honor _headers. Install a same-origin service worker that adds the
@@ -127,6 +127,20 @@ jobs:
             const url = new URL(event.request.url);
             if (url.origin !== self.location.origin) return;
             const request = event.request;
+            const path = url.pathname.slice(PREFIX.length);
+            let proxy = null;
+            if (path === '/files/distros/android-25b3694716302df8.erofs')
+              proxy = 'https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs';
+            let snapshot = /^\/lineage\/v6\/(1080|1440)\/(light|light-8)\/(home\.kwsnap\.gz|data\.kwsparse\.gz)$/.exec(path);
+            if (snapshot) {
+              const cpus = snapshot[2] === 'light-8' ? '8' : '4';
+              const kind = snapshot[3] === 'home.kwsnap.gz' ? 'home.kwsnap.gz' : 'data.kwsparse.gz';
+              proxy = `https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/set-${snapshot[1]}-${cpus}cpus-${kind}`;
+            }
+            if (proxy) {
+              event.respondWith(respond(request, fetch(proxy, {headers: request.headers, method: request.method})));
+              return;
+            }
             if (url.pathname === PREFIX + '/session' && request.method === 'POST') {
               // The static Pages site has no Worker: accept the dummy token locally and keep the
               // page's session flow working without any server.
