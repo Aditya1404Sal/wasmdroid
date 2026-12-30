@@ -24,10 +24,11 @@
 #   KW_KERNEL_URL, KW_KERNEL_SHA256      the default kernel bundle (default: release asset pages-inputs/default.wasm; SHA-256 required)
 #   KW_DISTROS_URL, KW_DISTROS_SHA256    the distros folder as a tar.gz (one top folder or its files at the root)
 #   KW_GL_URL, KW_GL_SHA256              the GL build folder as a tar.gz
-#   WASMDROID_IMAGE_BASE                 URL of the folder holding android.erofs and android.id, its path with %-encoded
-#                                        characters (a folder name with spaces: image%20v12, as the API returns it) — required
+#   WASMDROID_IMAGE_BASE                 URL of the folder holding android.erofs and android.id, or the direct
+#                                        android.erofs asset URL — required
 #   WASMDROID_IMAGE_SHA256               android.erofs's SHA-256 (required); WASMDROID_IMAGE_ID: android.id's content
 #   DISTRO_URL                           where the site serves the image (default: the Worker's /files/distros/android.erofs)
+#   PREBUILT_PAGE_URL                    optional page zip; when build inputs are absent, defaults to the published v0.0.1 page
 # A release asset URL is https://github.com/<owner>/<repo>/releases/download/<tag>/<file>.
 name: Pages
 
@@ -69,7 +70,26 @@ jobs:
         with:
           package_json_file: unkernel/package.json
 
+      - name: Use prebuilt page when build inputs are not configured
+        if: ${{ !vars.KERNEL_URL && !vars.KW_KERNEL_URL }}
+        env:
+          PREBUILT_PAGE_URL: ${{ vars.PREBUILT_PAGE_URL || 'https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/wasmdroid-page.zip' }}
+        run: |
+          set -euo pipefail
+          echo PREBUILT=1 >> "$GITHUB_ENV"
+          mkdir -p site/dist "$RUNNER_TEMP/prebuilt"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/prebuilt/page.zip" "$PREBUILT_PAGE_URL"
+          unzip -q "$RUNNER_TEMP/prebuilt/page.zip" -d site/dist
+          base="/${GITHUB_REPOSITORY#*/}"
+          # The upstream archive is a root site; rewrite its root-relative asset URLs for a project page.
+          export PAGES_PREFIX="$base"
+          while IFS= read -r -d '' f; do
+            perl -0pi -e 's{(["'"'"'(=])/(assets|_android|lineage|licenses\.md)}{$1$ENV{PAGES_PREFIX}/$2}g' "$f"
+          done < <(find site/dist -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.json' \) -print0)
+          touch site/dist/.nojekyll
+
       - name: Inputs (kernel, relay programs)
+        if: ${{ env.PREBUILT != '1' }}
         env:
           KERNEL_URL: ${{ vars.KERNEL_URL }}
           KERNEL_SHA256: ${{ vars.KERNEL_SHA256 }}
@@ -105,6 +125,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Inputs (distros, GL build)
+        if: ${{ env.PREBUILT != '1' }}
         env:
           KW_DISTROS_URL: ${{ vars.KW_DISTROS_URL }}
           KW_DISTROS_SHA256: ${{ vars.KW_DISTROS_SHA256 }}
@@ -134,6 +155,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Input (image)
+        if: ${{ env.PREBUILT != '1' }}
         env:
           WASMDROID_IMAGE_BASE: ${{ vars.WASMDROID_IMAGE_BASE }}
           WASMDROID_IMAGE_SHA256: ${{ vars.WASMDROID_IMAGE_SHA256 }}
@@ -142,22 +164,34 @@ jobs:
           set -euo pipefail
           [ -n "${WASMDROID_IMAGE_BASE:-}" ] || { echo "WASMDROID_IMAGE_BASE (the folder of android.erofs and android.id) is required: set it to its release asset URL"; exit 1; }
           [ -n "${WASMDROID_IMAGE_SHA256:-}" ] || { echo "WASMDROID_IMAGE_SHA256 (android.erofs's SHA-256) is required"; exit 1; }
-          # The release download decodes the path: the variables carry the encoded form, so the folder is %2F there.
-          base=$(WASMDROID_IMAGE_BASE="$WASMDROID_IMAGE_BASE" node -e 'const u=new URL(process.env.WASMDROID_IMAGE_BASE);u.pathname=u.pathname.replace(/%20/gi,"%2520").replace(/%2F/gi,"%252F");process.stdout.write(u.href)')
-          img=$RUNNER_TEMP/img
-          curl -fsSL --retry 5 -C - -o "$img/android.erofs" "$base/android.erofs"
-          echo "$WASMDROID_IMAGE_SHA256  $img/android.erofs" | sha256sum -c -
-          curl -fsSL --retry 3 -o "$img/android.id" "$base/android.id"
-          [ -z "${WASMDROID_IMAGE_ID:-}" ] || printf '%s\n' "$WASMDROID_IMAGE_ID" > "$img/android.id"
+           img=$RUNNER_TEMP/img
+           # Accept either a folder URL (the historical form) or a direct .erofs asset URL.
+           if [[ "$WASMDROID_IMAGE_BASE" == *.erofs ]]; then
+             image_url="$WASMDROID_IMAGE_BASE"
+             base="${WASMDROID_IMAGE_BASE%/*}"
+           else
+             # The release download decodes the path: folder variables carry the encoded form.
+             base=$(WASMDROID_IMAGE_BASE="$WASMDROID_IMAGE_BASE" node -e 'const u=new URL(process.env.WASMDROID_IMAGE_BASE);u.pathname=u.pathname.replace(/%20/gi,"%2520").replace(/%2F/gi,"%252F");process.stdout.write(u.href)')
+             image_url="$base/android.erofs"
+           fi
+           curl -fsSL --retry 5 -C - -o "$img/android.erofs" "$image_url"
+           echo "$WASMDROID_IMAGE_SHA256  $img/android.erofs" | sha256sum -c -
+           if [ -n "${WASMDROID_IMAGE_ID:-}" ]; then
+             printf '%s\n' "$WASMDROID_IMAGE_ID" > "$img/android.id"
+           else
+             curl -fsSL --retry 3 -o "$img/android.id" "$base/android.id"
+           fi
           echo "WASMDROID_IMAGE_DIR=$img" >> "$GITHUB_ENV"
 
       - name: Install the page's dependencies
+        if: ${{ env.PREBUILT != '1' }}
         run: |
           set -euo pipefail
           pnpm --dir unkernel install --frozen-lockfile --ignore-scripts
           pnpm --dir unkernel/web install --frozen-lockfile --ignore-scripts
 
       - name: Build the site
+        if: ${{ env.PREBUILT != '1' }}
         env:
           DISTRO_URL: ${{ vars.DISTRO_URL }}
         run: |
