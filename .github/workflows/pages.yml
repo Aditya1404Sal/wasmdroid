@@ -85,11 +85,13 @@ jobs:
           export PAGES_PREFIX="$base"
           image_url='https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs'
           while IFS= read -r -d '' f; do
-            perl -0pi -e 's{(["'"'"'],(=])/(assets|_android|lineage|licenses\.md)}{$1$ENV{PAGES_PREFIX}/$2}g' "$f"
+            F="$f" python3 -c 'from pathlib import Path; import os; p=Path(os.environ["F"]); b=os.environ["PAGES_PREFIX"].encode(); s=p.read_bytes(); p.write_bytes(s.replace(b"/assets/",b+b"/assets/").replace(b"/_android/",b+b"/_android/").replace(b"/lineage/",b+b"/lineage/").replace(b"/licenses.md",b+b"/licenses.md"))'
             perl -0pi -e 's{/files/distros/android-25b3694716302df8\.erofs}{https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/android-25b3694716302df8.erofs}g' "$f"
           done < <(find site/dist -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.json' \) -print0)
           # Rewrite paths embedded inside quoted JavaScript template strings as well.
-          perl -0pi -e 's{(?<![A-Za-z0-9_:=])/(assets|_android|lineage|licenses\.md)}{$ENV{PAGES_PREFIX}/$1}g' site/dist/assets/android-*.js site/dist/assets/save-pool-worker-*.js
+          find site/dist -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.json' \) -print0 | while IFS= read -r -d '' f; do
+            F="$f" python3 -c 'from pathlib import Path; import os; p=Path(os.environ["F"]); b=os.environ["PAGES_PREFIX"].encode(); s=p.read_bytes(); p.write_bytes(s.replace(b"/assets/",b+b"/assets/").replace(b"/_android/",b+b"/_android/").replace(b"/lineage/",b+b"/lineage/").replace(b"/licenses.md",b+b"/licenses.md"))'
+          done
           # GitHub Pages cannot honor _headers. Install a same-origin service worker that adds the
           # cross-origin-isolation headers, then reload once after registration.
           cat > site/dist/coi-serviceworker.js <<'EOF'
