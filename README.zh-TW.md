@@ -7,7 +7,7 @@
 
 <p align="center">在瀏覽器分頁中執行的真正 Android，供你的應用程式與 AI 代理程式使用。</p>
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <b>繁體中文</b> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a></p>
-<p align="center">本文是<a href="README.md">英文 README</a> 的翻譯；若兩者內容不一致，以英文版為準。</p>
+<p align="center">本文依據<a href="README.md">英文版 README.md</a> 的 commit <a href="https://github.com/Aditya1404Sal/wasmdroid/commit/8dd0d0d4aab3512c353a8fd45634df4098330225"><code>8dd0d0d</code></a> 翻譯；若兩者內容不一致，請以英文版為準。</p>
 
 <p align="center">
   <a href="https://wasmdroid.dev"><img src="https://img.shields.io/badge/Try_it_live-wasmdroid.dev-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="線上試用：wasmdroid.dev"></a>
@@ -101,7 +101,7 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 - 以 Google 帳號登入（透過 microG 提供 Google Play 服務），並用 Aurora Store 安裝應用程式。
 - 安裝你自己的應用程式：拖放或選取 `.apk`，或應用程式套件（`.apks`、`.xapk`、`.apkm`）。`.xapk` 檔案中的遊戲會一併取得遊戲資料。
 - 把檔案移入或移出手機。「Add files」（加入檔案）會把電腦上的檔案放進手機的「Download」資料夾。「Get files」（取得檔案）會把手機的檔案存到你的電腦：單一檔案，或把一個資料夾的檔案打包成一個 `.zip`。在寬視窗中，手機旁邊會有一個傳送門，可以接收拖放的檔案。
-- 開啟手機的 root 終端機：「Terminal」（終端機），位於手機旁邊。在手機或窄視窗上，它是一個逐行主控台。
+- 開啟手機的 root 終端機：「Terminal」（終端機），位於手機旁邊。在手機或較窄的視窗上，它會以文字主控台呈現。
 
 <a id="internet"></a>
 ### 網路
@@ -131,8 +131,8 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 
 - 用「Save my phone」（儲存我的手機）把手機存在這個瀏覽器中，之後再繼續使用；或把手機下載成一個檔案，在另一台電腦上載入。
 - 同時執行多支手機：每個分頁一支，同一個 Android 版本也可以開多支。每支手機都有自己的名稱、各自儲存，並顯示在「Saved phones」中，你可以在那裡開啟、重新命名、下載或刪除它。同一個瀏覽器中的手機共用一個區域網路（10.0.2.15、10.0.2.16、...），可用於區域網路遊戲與搜尋附近裝置。
-- 每支新手機都會取得專屬的 ID：它的 Android ID 以及其中應用程式產生的 ID，不會每位訪客都相同。
-- 在通話中把你的手機分享給某人（Beta）。按「Share」（分享），把連結傳給對方。你們兩人都會看到兩個驗證詞：互相唸給對方聽，然後按「Send」（傳送）。手機會從你的瀏覽器直接傳到對方的瀏覽器，對方接著使用自己的副本，連同登入狀態。對方不必先下載任何手機。
+- 每支新手機都有自己的 ID，包括 Android ID 與應用程式產生的 ID；不同訪客的手機不會共用相同 ID。
+- 在通話中把你的手機分享給某人（Beta）。按「Share」（分享），把連結傳給對方。你們兩人都會看到兩個驗證詞：互相唸給對方聽，然後按「Send」（傳送）。手機會從你的瀏覽器直接傳到對方的瀏覽器，對方接著使用自己的副本，連同登入狀態。對方不必預先下載手機映像檔。
 
 <a id="and"></a>
 ### 其他
