@@ -71,16 +71,16 @@ irm https://wasmdroid.dev/agent.ps1 | iex
   a time beside the phone, and the phone stands alone on a quiet stage. A bottom panel holds Logcat, Crashes, Terminal,
   AI steps and Transfers, and a status bar shows the phone's state. Notices show in the stage's corner and stay behind
   the status bar's bell.
-- **Start and Save in one press:** New phone, in Phones, lists Android 15, 16, 17 and 17 Lite with the screen and the
-  CPUs, and Start is on the stage. A saved phone shows Continue there instead (Enter presses either). Once Android
-  runs, the status bar's save state, or ⌘S (Ctrl+S), saves the phone.
+- **Start in one press, Save one press away:** New phone, in Phones, lists Android 15, 16, 17 and 17 Lite with the
+  screen and the CPUs, and Start is on the stage. A saved phone shows Continue there instead (Enter presses either).
+  Once Android runs, the status bar's save state, or ⌘S (Ctrl+S), opens Save this phone: name it, then press Save.
 - **Files as a tree:** the phone's shared folders with their counts and sizes. Get saves a file, Get as .zip a
   folder's files. A file dragged onto the phone goes to Install the app or Add to Download.
 - **Internet:** the way the phone's traffic goes, then wasmdroid's relay, Your relay (with the relay guide's steps) or
   Your server.
 - **A power key** under the phone, beside Back, Home and Apps: Lock screen, Restart Android and Turn off.
-- **Every action from the keyboard:** ⌘K (Ctrl+K) lists every action with a search field, ⌘/ (Ctrl+/) the keyboard
-  shortcuts, and Settings has a search field too.
+- **A command list:** press ⌘K (Ctrl+K on Windows and Linux) to find a panel or an action and run it. ⌘/ (Ctrl+/)
+  lists the keyboard shortcuts, and Settings has a search field too.
 - **On a phone,** the panels open as sheets from a tab bar at the bottom: Phones, Files, Debug, AI and More.
 - **Older releases** stay at their own address, and each has a card in What's new.
 
@@ -163,8 +163,9 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 
 ### Saved, several and shared phones
 
-- Save my phone in this browser and continue it later (This phone's Save, the status bar's save state, or ⌘S), or
-  download the phone as one file and load it on another computer (Load from file, in Phones).
+- Save my phone in this browser and continue it later: This phone's Save, the status bar's save state or ⌘S opens
+  Save this phone, where you name it and press Save. Or download the phone as one file and load it on another
+  computer (Load from file, in Phones).
 - Run several phones: one per tab, also of the same Android version. Each has a name, saves on its own and shows in
   Phones (Saved phones, or Other phones while one runs), where you open, rename, download or delete it. The phones of
   one browser share a local network (10.0.2.15, 10.0.2.16, ...), for LAN games and nearby search.
@@ -177,7 +178,8 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 
 - Read What's new at the top (each release as a card). Settings has Report a problem and Delete download, and Restart
   Android is in This phone and under the power key.
-- ⌘K (Ctrl+K) lists every action, with a search field; ⌘/ (Ctrl+/) lists the keyboard shortcuts.
+- Press ⌘K (Ctrl+K on Windows and Linux) to find a panel or an action and run it; ⌘/ (Ctrl+/) lists the keyboard
+  shortcuts.
 - Older releases stay at their own address: https://wasmdroid.dev/v12/, /v11/, /v10/, /v9/ and /v7/.
 
 </details>
@@ -230,7 +232,7 @@ irm https://wasmdroid.dev/agent.ps1 | iex
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/files.png">
-    <img src="docs/screenshots/files-light.png" width="49%" alt="Add files: a 300 MB file goes into the phone's Download folder, shown by the portal beside the phone and in Files">
+    <img src="docs/screenshots/files-light.png" width="49%" alt="Add files: a 300 MB file goes into the phone's Download folder, shown by the portal beside the phone, with Files open">
   </picture>
 </p>
 <p align="center">
