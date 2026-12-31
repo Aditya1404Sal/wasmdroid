@@ -31,7 +31,7 @@
       <p align="center">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/apps.png">
-          <img src="docs/screenshots/apps-light.png" alt="Android's app drawer in the phone: the apps that come with it">
+          <img src="docs/screenshots/apps-light.png" alt="Android's app drawer in the phone: the apps that come with it, and Settings beside it">
         </picture>
       </p>
     </td>
@@ -40,7 +40,7 @@
       <p align="center">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ai-panel.png">
-          <img src="docs/screenshots/ai-panel-light.png" alt="An AI agent uses the phone: Android's Settings on the stage, and the AI panel beside it with “My agent” uses this phone and the agent's steps">
+          <img src="docs/screenshots/ai-panel-light.png" alt="An AI agent uses the phone: Android's Settings on the stage, the AI panel beside it with “My agent” uses this phone, and the agent's steps in the AI steps tab under it">
         </picture>
       </p>
     </td>
@@ -51,7 +51,7 @@
 
 | Test an app | Connect an AI agent |
 | --- | --- |
-| 1. Open [wasmdroid.dev](https://wasmdroid.dev), choose Android 15, 16 or 17, and press Start.<br>2. Drop your `.apk` on the phone, or pick it: it installs.<br>3. For adb: run `curl -fsSL https://wasmdroid.dev/relay.sh \| sh`, turn on Allow adb in Debug, then `adb connect 127.0.0.1:15555`. | 1. On the agent's computer, run `curl -fsSL https://wasmdroid.dev/agent.sh \| sh`. It adds wasmdroid to Claude Code when `claude` is installed, and prints the command for any other client.<br>2. In the phone's controls, open AI and turn on Let an AI use this phone. Give the link to your agent.<br>3. Your agent calls `connect_phone` with the link. The page shows two check words; press Accept when they are the same as the agent's. You see each step, and Stop or a touch of yours takes the phone back. |
+| 1. Open [wasmdroid.dev](https://wasmdroid.dev), choose Android 15, 16 or 17 under New phone, and press Start.<br>2. Drag your `.apk` onto the phone and drop it on Install the app, or press Install APK at the top: it installs.<br>3. For adb: run `curl -fsSL https://wasmdroid.dev/relay.sh \| sh`, turn on Allow adb in Debug, then `adb connect 127.0.0.1:15555`. | 1. On the agent's computer, run `curl -fsSL https://wasmdroid.dev/agent.sh \| sh`. It adds wasmdroid to Claude Code when `claude` is installed, and prints the command for any other client.<br>2. Open AI in the rail and turn on Let an AI use this phone. Give the link to your agent.<br>3. Your agent calls `connect_phone` with the link. The page shows two check words; press Accept when they are the same as the agent's. You see each step, and Stop or a touch of yours takes the phone back. |
 
 <details>
 <summary>Windows</summary>
@@ -65,20 +65,23 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 
 </details>
 
-## New in v12
+## New in v13
 
-- **The AI link:** AI, beside Debug. Turn on Let an AI use this phone, give the AI the link, and it drives the phone
-  once you accept it. Stop or a touch of yours takes the phone back at once. While an AI is connected, the phone's
-  internet goes through the AI's computer.
-- **The agent's tools:** `wasmdroid-relay mcp` gives an MCP client 21 tools: connect to a phone or open one, see the
-  screen (`screenshot`, `snapshot`), act (`tap`, `fill`, `type`, `press`, `swipe`, `scroll`, `wait_for`), manage apps
-  (`install_app`, `launch_app`, `stop_app`, `list_apps`, `open_url`), read `logs` and `crashes`, and `ask_person` for a
-  password, a code, a payment, a captcha or a confirmation.
-- **The AI's own phones:** start your relay with `WASMDROID_AGENT=open` and your AI can open phones in new tabs of
-  your default browser (`WASMDROID_BROWSER` names another), with no link: lite Android 17 phones by default. They are
-  saved, and listed in Saved phones as opened by the AI.
-- **Smaller phones:** 720p and 480p, on Android 15, 16 and 17: about 4 % and 7 % less memory than 1080p.
-- **Android 17 Lite:** 1.5 GB for Android, 480p and 4 CPUs. It runs your apps, microG and Aurora Store too.
+- **A new page, a workbench:** a rail of named icons (Phones, Files, Debug, AI, Internet, Settings) opens one panel at
+  a time beside the phone, and the phone stands alone on a quiet stage. A bottom panel holds Logcat, Crashes, Terminal,
+  AI steps and Transfers, and a status bar shows the phone's state. Notices show in the stage's corner and stay behind
+  the status bar's bell.
+- **Start and Save in one press:** New phone, in Phones, lists Android 15, 16, 17 and 17 Lite with the screen and the
+  CPUs, and Start is on the stage. A saved phone shows Continue there instead (Enter presses either). Once Android
+  runs, the status bar's save state, or ⌘S (Ctrl+S), saves the phone.
+- **Files as a tree:** the phone's shared folders with their counts and sizes. Get saves a file, Get as .zip a
+  folder's files. A file dragged onto the phone goes to Install the app or Add to Download.
+- **Internet:** the way the phone's traffic goes, then wasmdroid's relay, Your relay (with the relay guide's steps) or
+  Your server.
+- **A power key** under the phone, beside Back, Home and Apps: Lock screen, Restart Android and Turn off.
+- **Every action from the keyboard:** ⌘K (Ctrl+K) lists every action with a search field, ⌘/ (Ctrl+/) the keyboard
+  shortcuts, and Settings has a search field too.
+- **On a phone,** the panels open as sheets from a tab bar at the bottom: Phones, Files, Debug, AI and More.
 - **Older releases** stay at their own address, and each has a card in What's new.
 
 ## Features
@@ -97,34 +100,38 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 - Choose Android 15, 16 or 17, then start it in a tab: the phone is ready to touch about 2.6 s after Start.
 - Each version keeps its own saved phone and its own data. Save and switch saves your phone, then opens another
   version; it gets that version's files while it saves. A shared phone or a phone file opens on its own version.
-- Use the phone on a stage with its controls beside it. The settings have two groups: Phone (Full or Lite, CPUs 4 or 8,
-  Screen 480p to 1440p, Theme Auto, Dark or Light) and Internet (wasmdroid's relay or a private relay). Android 15 and 16
-  have saved phones at 1440p, 720p and 480p with 4 CPUs. Android 17 has them at 1440p and 1080p with 4 and 8 CPUs, at
-  720p and 480p with 4, and Lite (Android 17 only, always 480p with 4 CPUs).
+- Use the phone on a stage, with one panel at a time beside it from the rail: Phones, Files, Debug, AI, Internet and
+  Settings. Settings has Phone (CPUs 4 or 8, Screen 480p to 1440p, Kind Full or Lite, Theme Auto, Dark or Light), This
+  browser (each version's download and the saved phones) and Help; Internet has wasmdroid's relay, Your relay and Your
+  server. Android 15 and 16 have saved phones at 1440p, 720p and 480p with 4 CPUs. Android 17 has them at 1440p and
+  1080p with 4 and 8 CPUs, at 720p and 480p with 4, and Lite (Android 17 only, always 480p with 4 CPUs).
 
 ### Apps and files
 
 - Sign in with a Google account (Google Play services through microG) and install apps with Aurora Store.
 - Install your own apps: drop or pick a `.apk`, or an app bundle (`.apks`, `.xapk`, `.apkm`). Games in `.xapk` files
   get their game data.
-- Move files in and out of the phone. Add files puts files from your computer in the phone's Download folder. Get files
-  saves the phone's files to your computer: one file, or a folder's files as one `.zip`. On a wide window a portal
-  beside the phone takes dropped files.
-- Open a root terminal into the phone: Terminal, beside the phone. On a phone or a narrow window it is a line console.
+- Move files in and out of the phone in Files, a tree of the phone's shared folders. Add files, or a file dropped on
+  Add to Download over the phone, puts files from your computer in the phone's Download folder. Get saves a file to your
+  computer, and Get as .zip a folder's files as one `.zip`. While files move, a portal beside the phone shows them, and
+  Transfers lists them.
+- Open a root terminal into the phone: the Terminal tab under the phone. On a phone or a narrow window it is a line
+  console, in More.
 
 ### Internet
 
 - Browse the internet in the phone.
 - Run a private relay: the phone's internet then goes through your own computer, with no speed cap. One command
   fetches a small program ([relay/](relay/README.md)), checks its SHA-256 and runs it on 127.0.0.1. No Python,
-  nothing else to install. The page's relay guide has the command and a Use my relay button, which restarts Android
-  with it.
+  nothing else to install. Your relay, in Internet, shows the command and a Use my relay button, which restarts
+  Android with it.
 
 ### Debug and adb
 
-- Debug beside the phone: your app's crashes as they happen, a live log of one app, and the phone's screen, language,
-  time zone, location and network speed (4G, 3G, slow or offline). The time zone list has every zone, and the location
-  list a city in each, both with a search field; a location can also be typed as coordinates.
+- Debug in the rail: pick your app, and its crashes as they happen and its live log show in the Crashes and Logcat
+  tabs under the phone. Debug also sets the phone's screen, language, time zone, location and network speed (4G, 3G,
+  slow or offline). The time zone list has every zone, and the location list a city in each, both with a search
+  field; a location can also be typed as coordinates.
 - Download status saves the phone's setup, your app's crashes and its recent log as one text file; the page adds no
   IDs, keys or internet addresses to it.
 - Use adb and Android Studio on the phone through your own relay: turn on Allow adb in Debug, run the relay, then
@@ -132,41 +139,46 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 
 ### AI agents
 
-- The AI panel, beside Debug: turn on Let an AI use this phone and you get a link. Paste it into your AI agent, or send
-  it to someone whose AI should use this phone. Share it like a password: whoever has it can ask, and you accept each AI.
-  The link's secret is hidden on the page (Copy copies all of it), and
-  the link ends when you turn it off or close the tab.
+- AI, in the rail: turn on Let an AI use this phone and you get a link. Paste it into your AI agent, or send it to
+  someone whose AI should use this phone. Share it like a password: whoever has it can ask, and you accept each AI. The
+  link's secret is hidden on the page (Copy copies all of it), and the link ends when you turn it off or close the tab.
 - You accept each AI before it sees anything. The page shows two check words and the name the AI gives itself; the AI
   shows two words too, and you accept only if they are the same.
 - The AI sees this phone's screen, its apps' text, your app's log and crashes. While it is your turn, it sees nothing
-  of the phone. The panel lists each step it takes. Stop, or a touch of yours, takes the phone back; for a phone the AI
-  opened, Let the AI go on gives it back.
-- The set-up for your agent is in the panel: `curl -fsSL https://wasmdroid.dev/agent.sh | sh` on macOS and Linux,
-  `irm https://wasmdroid.dev/agent.ps1 | iex` in Windows PowerShell. For a client other than Claude Code, the MCP server
-  is the command `wasmdroid-relay mcp` (stdio).
+  of the phone. The AI steps tab under the phone lists each step it takes. Stop, or a touch of yours, takes the phone
+  back; for a phone the AI opened, Let the AI go on gives it back.
+- The set-up for your agent is in AI, under Set up your agent: `curl -fsSL https://wasmdroid.dev/agent.sh | sh` on
+  macOS and Linux, `irm https://wasmdroid.dev/agent.ps1 | iex` in Windows PowerShell. For a client other than Claude
+  Code, the MCP server is the command `wasmdroid-relay mcp` (stdio).
+- The agent's tools: `wasmdroid-relay mcp` gives an MCP client 21 tools: connect to a phone or open one, see the
+  screen (`screenshot`, `snapshot`), act (`tap`, `fill`, `type`, `press`, `swipe`, `scroll`, `wait_for`), manage apps
+  (`install_app`, `launch_app`, `stop_app`, `list_apps`, `open_url`), read `logs` and `crashes`, and `ask_person` for a
+  password, a code, a payment, a captcha or a confirmation.
 - To let your AI open phones of its own, start your relay with `WASMDROID_AGENT=open`: on macOS and Linux
   `curl -fsSL https://wasmdroid.dev/relay.sh | WASMDROID_AGENT=open sh`, in Windows PowerShell
   `$env:WASMDROID_AGENT = 'open'; irm https://wasmdroid.dev/relay.ps1 | iex`. That is only for an AI on the
   same computer as the relay, and the phones open in new tabs of your default browser (or the one `WASMDROID_BROWSER`
-  names).
+  names), lite Android 17 phones by default. They are saved, and Phones lists them as opened by the AI.
 - [relay/README.md](relay/README.md#ai-agents) has the details of the relay's side.
 
 ### Saved, several and shared phones
 
-- Save my phone in this browser and continue it later, or download the phone as one file and load it on another
-  computer.
+- Save my phone in this browser and continue it later (This phone's Save, the status bar's save state, or ⌘S), or
+  download the phone as one file and load it on another computer (Load from file, in Phones).
 - Run several phones: one per tab, also of the same Android version. Each has a name, saves on its own and shows in
-  Saved phones, where you open, rename, download or delete it. The phones of one browser share a local network
-  (10.0.2.15, 10.0.2.16, ...), for LAN games and nearby search.
+  Phones (Saved phones, or Other phones while one runs), where you open, rename, download or delete it. The phones of
+  one browser share a local network (10.0.2.15, 10.0.2.16, ...), for LAN games and nearby search.
 - Every new phone gets IDs of its own: its Android ID and the IDs its apps make are not the same for every visitor.
-- Share your phone with someone on a call (Beta). Press Share and send them the link. You both see two check words:
-  read them to each other, then press Send. The phone goes from your browser straight to theirs, and they go on with
-  their own copy, logins included. They download no phone first.
+- Share your phone with someone on a call (Beta). Press Share in This phone and send them the link. You both see two
+  check words: read them to each other, then press Send. The phone goes from your browser straight to theirs, and they
+  go on with their own copy, logins included. They download no phone first.
 
 ### And
 
-- Read What's new (each release as a card), Report a problem, Delete download, Restart Android.
-- Older releases stay at their own address: https://wasmdroid.dev/v11/, /v10/, /v9/ and /v7/.
+- Read What's new at the top (each release as a card). Settings has Report a problem and Delete download, and Restart
+  Android is in This phone and under the power key.
+- ⌘K (Ctrl+K) lists every action, with a search field; ⌘/ (Ctrl+/) lists the keyboard shortcuts.
+- Older releases stay at their own address: https://wasmdroid.dev/v12/, /v11/, /v10/, /v9/ and /v7/.
 
 </details>
 
@@ -176,11 +188,11 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/page-dark.png">
-    <img src="docs/screenshots/page-light.png" width="74%" alt="wasmdroid.dev on a computer: Android's home screen on the stage, with the controls and the settings beside it">
+    <img src="docs/screenshots/page-light.png" width="74%" alt="wasmdroid.dev on a computer: Android's home screen on the stage, the rail and This phone beside it, the status bar under it">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/phone.png">
-    <img src="docs/screenshots/phone-light.png" width="21%" alt="The page on a phone-sized window: the phone on top, its controls in two rows under it">
+    <img src="docs/screenshots/phone-light.png" width="21%" alt="The page on a phone-sized window: the phone on top, its keys under it and the tab bar at the bottom">
   </picture>
 </p>
 <p align="center"><sub>On a computer and on a phone-sized window, dark or light as your GitHub theme</sub></p>
@@ -188,15 +200,23 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ai-panel.png">
-    <img src="docs/screenshots/ai-panel-light.png" width="74%" alt="An AI agent uses the phone: Android's Settings on the stage, and the AI panel beside it with “My agent” uses this phone and the agent's steps">
+    <img src="docs/screenshots/ai-panel-light.png" width="74%" alt="An AI agent uses the phone: Android's Settings on the stage, the AI panel beside it with “My agent” uses this phone, and the agent's steps in the AI steps tab under it">
   </picture>
 </p>
-<p align="center"><sub>An AI agent uses the phone: the AI panel shows its name, each step, and how to take the phone back</sub></p>
+<p align="center"><sub>An AI agent uses the phone: the AI panel shows its name, the AI steps tab each step, and Stop over the phone takes it back</sub></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/debug.png">
+    <img src="docs/screenshots/debug-light.png" width="74%" alt="Debug: the Debug panel beside the phone with the app, Device and adb, and the app's crash in the Crashes tab under it">
+  </picture>
+</p>
+<p align="center"><sub>Debug: your app's crash as it happens, in the Crashes tab under the phone</sub></p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/apps.png">
-    <img src="docs/screenshots/apps-light.png" width="49%" alt="Android's app drawer in the phone: the apps that come with it">
+    <img src="docs/screenshots/apps-light.png" width="49%" alt="Android's app drawer in the phone: the apps that come with it, and Settings beside it">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/aurora.png">
@@ -206,31 +226,31 @@ irm https://wasmdroid.dev/agent.ps1 | iex
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fennec.png">
-    <img src="docs/screenshots/fennec-light.png" width="49%" alt="Fennec in the phone showing Wikipedia's Android article, with Private relay chosen under Internet">
+    <img src="docs/screenshots/fennec-light.png" width="49%" alt="Fennec in the phone showing Wikipedia's Android article, with Internet beside it: the phone's route and wasmdroid's relay">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/files.png">
-    <img src="docs/screenshots/files-light.png" width="49%" alt="Add files: the portal beside the phone sends a 300 MB file into the phone's Download folder">
+    <img src="docs/screenshots/files-light.png" width="49%" alt="Add files: a 300 MB file goes into the phone's Download folder, shown by the portal beside the phone and in Files">
   </picture>
 </p>
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/terminal.png">
-    <img src="docs/screenshots/terminal-light.png" width="49%" alt="The root terminal beside the phone: uname -a, Android 17, arm64-v8a and 4 CPUs">
+    <img src="docs/screenshots/terminal-light.png" width="49%" alt="The root terminal in the Terminal tab under the phone: uname -a, Android 17, arm64-v8a and 4 CPUs">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/relay-guide.png">
-    <img src="docs/screenshots/relay-guide-light.png" width="49%" alt="The private relay guide: open a terminal, run one command, then Use my relay">
+    <img src="docs/screenshots/relay-guide-light.png" width="49%" alt="The private relay guide in Internet, under Your relay: run one command, then Use my relay">
   </picture>
 </p>
-<p align="center"><sub>The app drawer · Aurora Store · A website in Fennec through a private relay · Add files · the root terminal · the private relay guide</sub></p>
+<p align="center"><sub>The app drawer · Aurora Store · A website in Fennec · Add files · the root terminal · the private relay guide</sub></p>
 
 </details>
 
 ## How it works
 
 Built on [unkernel](https://github.com/pithings/unkernel) by Pooya Parsa (@pi0): the Linux kernel compiled to
-WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdroid/v12`).
+WebAssembly. The Android port lives in the fork in `./unkernel` (branch `wasmdroid/v13`).
 
 ```mermaid
 flowchart LR
@@ -255,13 +275,13 @@ use less memory, but their snapshots are not smaller downloads: each is about 20
 (OPFS) and checked by SHA-256, so the next visit downloads nothing.
 
 The phone has internet: its network card speaks Wisp (TCP and UDP over one WebSocket) to a relay, the one chosen
-under Internet in the settings. wasmdroid's relay is a Wisp server in Finland. It lets in only visitors who passed the
-captcha, carries TCP to web ports at up to 3 MB/s per visitor, passes the encrypted connections on and keeps no record
-of them. A private relay is a Wisp server of the visitor's own: `relay/` on their computer (127.0.0.1, port 6001,
+in Internet. wasmdroid's relay is a Wisp server in Finland. It lets in only visitors who passed the captcha, carries
+TCP to web ports at up to 3 MB/s per visitor, passes the encrypted connections on and keeps no record of them. A
+private relay is a Wisp server of the visitor's own: `relay/` on their computer (127.0.0.1, port 6001,
 wasmdroid's page only), or one on their server behind HTTPS. The phone's traffic then leaves through that connection,
 UDP too.
 
-Add files, Get files and the terminal reach Android through the guest's tty server. A file goes in as Android's shell
+Files (Add files, Get) and the terminal reach Android through the guest's tty server. A file goes in as Android's shell
 user through Android's own storage view, as an app's download does, and Android's media index is told, so the Files
 app lists it.
 
@@ -313,7 +333,7 @@ the two computers must connect directly.
   `WASMDROID_AGENT=open`. The AI's program must not be older than the page: if it is, the page asks you to run the
   set-up command again.
 - Lite is Android 17 only, always at 480p with 4 CPUs. Big apps close sooner in the background.
-- Files: Add files takes files, not folders. One save from Get files is up to 1 GB.
+- Files: Add files takes files, not folders. One save from Get or Get as .zip is up to 1 GB.
 - arm64 apps only.
 - Several phones: at most 8 in one browser. The local network between them stays inside that browser: no other browser
   or computer reaches it, and it has no IPv6.
